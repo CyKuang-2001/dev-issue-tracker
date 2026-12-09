@@ -1,6 +1,6 @@
 # dev-issue-tracker
 
-一个**标准 Agent Skill**（非某个工具专属）：把「改一个问题就重新部署一次耗时开发环境」的低效循环，改成「记录问题 → 批量部署 → 手动验证 → 逐项销项 / 流转」的高效闭环。遵循开放的 Agent Skills 结构（`SKILL.md` + `scripts/` + `references/` + `assets/`），可被 Claude Code、Codex CLI、Cursor、GitHub Copilot、Gemini CLI、WorkBuddy 等多种 harness 使用。核心脚本只依赖 Python 3 标准库，无第三方依赖。
+一个**标准 Agent Skill**（非某个工具专属）：把「改一个问题就重新部署一次耗时开发环境」的低效循环，改成「记录问题 → 批量部署 → 手动验证 → 逐项销项 / 流转」的高效闭环。遵循开放的 Agent Skills 结构（`SKILL.md` + `scripts/` + `references/` + `assets/`），可被 Claude Code、Codex CLI、Cursor、GitHub Copilot、Gemini CLI、DeepSeek Harness (dsh)、WorkBuddy 等多种 harness 使用。核心脚本只依赖 Python 3 标准库，无第三方依赖。
 
 开发中遇到 bug 时**只改代码、只记录问题，不部署**；等积累到一批后统一部署，输出一份排版清晰的 HTML 页面供你逐项手动验证。验证通过的销项，未通过的重新排查并作为新一轮记录（保留旧记录、标注来源与新方案）。
 
@@ -26,6 +26,7 @@
 | Cursor | `.agents/skills/` / `.cursor/skills/` | `~/.agents/skills/` |
 | GitHub Copilot | `.agents/skills/` / `.github/skills/` | `~/.copilot/skills/` |
 | Gemini CLI | `.agents/skills/` / `.gemini/skills/` | `~/.agents/skills/` |
+| DeepSeek Harness (dsh) | `.dsh/skills/` / `.agents/skills/` | `~/.dsh/skills/` / `~/.agents/skills/` |
 | WorkBuddy | `.workbuddy/skills/` | `~/.workbuddy/skills/` |
 
 ```bash

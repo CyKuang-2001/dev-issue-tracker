@@ -58,6 +58,7 @@ def current_session_id():
     for key in (
         "CODEBUDDY_SESSION_ID", "WORKBUDDY_SESSION_ID", "CLAUDE_SESSION_ID",
         "CURSOR_SESSION_ID", "GEMINI_SESSION_ID", "CODEX_SESSION_ID",
+        "DSH_SESSION_ID", "DEEPSEEK_SESSION_ID",
         "AGENT_SESSION_ID", "SESSION_ID",
     ):
         val = os.environ.get(key, "").strip()

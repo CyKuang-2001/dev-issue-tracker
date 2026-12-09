@@ -182,7 +182,7 @@ python3 "$TRACKER" next <项目目录> \
 
 ## 跨 harness 适配
 
-本技能遵循开放的 Agent Skills 结构（`SKILL.md` + `scripts/` + `references/` + `assets/`），可被 Claude Code、Codex CLI、Cursor、GitHub Copilot、Gemini CLI、WorkBuddy 等多种 harness 使用。安装目录、软链统一方案、无自动触发时如何显式引用、会话隔离的处理，见 `references/installation.md`。
+本技能遵循开放的 Agent Skills 结构（`SKILL.md` + `scripts/` + `references/` + `assets/`），可被 Claude Code、Codex CLI、Cursor、GitHub Copilot、Gemini CLI、DeepSeek Harness (dsh)、WorkBuddy 等多种 harness 使用。安装目录、软链统一方案、无自动触发时如何显式引用、会话隔离的处理，见 `references/installation.md`。
 
 状态共四种：`pending` 待部署 / `deployed` 已部署待验证 / `verified` 已销项 / `flowed` 已流转到下一轮。轮次状态由脚本按问题状态自动重算（含 flowed 则轮次显示「↪️ 含流转」）。
 

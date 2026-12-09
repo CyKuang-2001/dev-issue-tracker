@@ -13,9 +13,12 @@
 | Cursor | `.agents/skills/`、`.cursor/skills/` | `~/.agents/skills/`、`~/.cursor/skills/` | 部分支持 |
 | GitHub Copilot | `.agents/skills/`、`.github/skills/` | `~/.copilot/skills/`、`~/.agents/skills/` | 部分支持 |
 | Gemini CLI | `.agents/skills/`、`.gemini/skills/` | `~/.agents/skills/`、`~/.gemini/skills/` | 部分支持 |
+| DeepSeek Harness (dsh) | `.dsh/skills/`、`.agents/skills/` | `~/.dsh/skills/`、`~/.agents/skills/` | 是（按 description 匹配） |
 | WorkBuddy | `.workbuddy/skills/` | `~/.workbuddy/skills/` | 是（按 description 匹配） |
 
 > 目录名与扫描规则会随版本变化。上表是 2026 年的常见约定，安装前可查阅所用 harness 的最新文档。
+
+> **DeepSeek Harness (dsh) 的发现优先级**（同名 skill 取优先级高者）：项目 `.dsh/skills`（rank 100）> 项目 `.agents/skills`（200）> 自定义 `customSkillDirs`（300）> 用户 `~/.dsh/skills`（400）> 用户 `~/.agents/skills`（500）> 内置（600）。想让本技能随项目仓库共享给团队，用项目级 `.dsh/skills/`；只想本机自用，用 `~/.dsh/skills/`。其 frontmatter 只需 `name`（小写字母/数字/连字符，与目录名一致）与 `description`，本技能已满足。
 
 ## 二、推荐做法：单一源码 + 软链
 
@@ -29,6 +32,8 @@ git clone https://github.com/CyKuang-2001/dev-issue-tracker.git \
 # 2) 给各 harness 建软链（按你实际使用的工具选择）
 ln -s "$HOME/.agents/skills/dev-issue-tracker" "$HOME/.claude/skills/dev-issue-tracker"
 ln -s "$HOME/.agents/skills/dev-issue-tracker" "$HOME/.workbuddy/skills/dev-issue-tracker"
+mkdir -p "$HOME/.dsh/skills"
+ln -s "$HOME/.agents/skills/dev-issue-tracker" "$HOME/.dsh/skills/dev-issue-tracker"
 # 项目级同理：在项目根 mkdir -p .claude/skills && ln -s <canonical> .claude/skills/dev-issue-tracker
 ```
 
@@ -74,7 +79,7 @@ python3 "$TRACKER" html  <项目目录> --project "项目名"
 
 状态文件按 `<项目根>/.dev-issues/<作用域>/` 物理隔离：项目间靠 `project_dir`，会话间靠 `--scope`。
 
-脚本会自动探测当前 harness 的会话 ID 环境变量（依次尝试 `CODEBUDDY_SESSION_ID`、`WORKBUDDY_SESSION_ID`、`CLAUDE_SESSION_ID`、`CURSOR_SESSION_ID`、`GEMINI_SESSION_ID`、`CODEX_SESSION_ID`、`AGENT_SESSION_ID`、`SESSION_ID`）：
+脚本会自动探测当前 harness 的会话 ID 环境变量（依次尝试 `CODEBUDDY_SESSION_ID`、`WORKBUDDY_SESSION_ID`、`CLAUDE_SESSION_ID`、`CURSOR_SESSION_ID`、`GEMINI_SESSION_ID`、`CODEX_SESSION_ID`、`DSH_SESSION_ID`、`DEEPSEEK_SESSION_ID`、`AGENT_SESSION_ID`、`SESSION_ID`）：
 
 - **探测到**：同一会话内稳定、不同会话不同，天然不串记录。
 - **探测不到**（该 harness 不注入此类变量）：回退到 `default` 作用域。此时若需要隔离多个会话/功能分支，必须显式传 `--scope <自定义名>`，例如 `--scope feature-login`。
