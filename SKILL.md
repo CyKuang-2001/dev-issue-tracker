@@ -1,6 +1,6 @@
 ---
 name: dev-issue-tracker
-description: "记录开发过程中的问题与修复方案，避免在每次修改后重复部署耗时的开发环境。开发时只改代码并记录问题，累积后一次性部署，输出 HTML 文档供用户手动验证，再逐项销项；未修复的问题重新排查并作为新一轮记录。Track dev issues and fixes to avoid redeploying a slow environment after every change: log issues while coding, deploy once in a batch, output an HTML page for manual verification, then resolve items one by one or flow unresolved ones into a new round. Use when the user reports a bug, wants to log issues, complains about slow redeploys, asks for batch deploy verification, or mentions issue records / dev issue docs / per-item sign-off."
+description: "记录开发过程中的问题与修复方案。在开发/调试中只要识别到问题或 bug（报错、异常、功能缺陷、行为不符预期、测试失败等）就自动触发记录——只改代码、不部署，累积后一次性部署，输出 HTML 文档供用户手动验证，再逐项销项；未修复的问题重新排查并作为新一轮记录。Track dev issues and fixes: auto-triggers whenever a problem or bug is identified during development (errors, exceptions, defects, failing tests) — log it without deploying, then batch-deploy once, output an HTML page for manual verification, resolve items one by one or flow unresolved ones into a new round. Use whenever a problem or bug is spotted while coding, when the user reports or describes an issue or a fix, when a deploy instruction is given, or when verification feedback arrives (resolved / flowed)."
 ---
 
 # 开发问题记录与批量部署验证
@@ -9,12 +9,24 @@ description: "记录开发过程中的问题与修复方案，避免在每次修
 
 解决"改一个问题 → 重新部署 docker+k3s 环境（耗时且阻塞）→ 才能验证"的低效循环。本技能把流程改成：**记录问题（只改代码，不部署）→ 累积 → 一次性部署 → 输出文档交给用户手动验证 → 逐项销项 / 流转到下一轮**。每轮可包含多个问题，测试反馈后通过的销项、未通过的流转到新一轮。
 
-## 何时使用
+## 何时使用（自动触发）
 
-- 用户在开发/调试中遇到 bug，需要记录问题和方案。
-- 用户抱怨每次改问题都要重新部署、太耗时。
-- 用户要求"先记着，攒够了再部署"或给出部署指令。
-- 用户反馈某些问题已修复 / 未修复，需要销项或流转到下一轮。
+**首要触发条件：开发过程中只要识别到问题或 bug，就自动记录，无需用户主动要求。** 这里的问题包括但不限于：
+
+- 代码报错、异常、构建/测试失败。
+- 功能缺陷、行为与预期不符、界面异常。
+- 用户报告或描述的现象（哪怕只是"这里好像不对"）。
+- 排查后确认是问题、并给出了修复方案的场景。
+
+也就是说，只要你判断"这是一个需要修的问题"，就进入本技能的记录流程（阶段 B），而不是等用户说"帮我记一下"或"攒够了再部署"。
+
+**其它触发条件（流程推进类）：**
+
+- 用户给出部署指令（"部署吧""可以部署了"）→ 进入阶段 C。
+- 用户反馈验证结果（哪些已修复、哪些未修复）→ 进入阶段 D，销项或流转。
+- 用户提到问题记录、开发问题文档、逐项销项、批量部署验证等 → 直接进入相应阶段。
+
+> 注意：本技能的价值在于"避免每改一个问题就重部署一次"，但**触发不以此为前提**。即使部署很快、用户没抱怨过，只要开发中有问题被识别，就应记录。
 
 ## 核心原则（不可违背）
 

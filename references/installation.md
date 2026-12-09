@@ -48,8 +48,9 @@ cp -r "$HOME/.agents/skills/dev-issue-tracker" "$HOME/.claude/skills/dev-issue-t
 2. **写成项目指令文件**：在项目根 `AGENTS.md`（或 `CLAUDE.md` / `.cursor/rules/*.mdc` / `GEMINI.md` / `.github/copilot-instructions.md`）中加一段触发规则，把 `SKILL.md` 正文的关键流程写进去，或指向技能路径要求 agent 读取：
    ```markdown
    ## 开发问题记录
-   当用户报告 bug、要求记录问题或批量部署验证时，先读取
-   `<技能目录>/SKILL.md` 并严格按其流程执行（默认不部署）。
+   开发/调试中只要识别到问题或 bug（报错、异常、功能缺陷、行为不符预期、测试失败），
+   就先读取 `<技能目录>/SKILL.md` 并按其流程自动记录（只改代码、不部署）。
+   用户给出部署指令或验证反馈时，同样按该技能推进到对应阶段。
    ```
 3. **作为提示词模板**：把 `SKILL.md` 正文直接粘贴进对话，适合一次性使用、不想落盘的场景。
 
