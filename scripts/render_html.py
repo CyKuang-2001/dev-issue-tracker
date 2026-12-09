@@ -1,0 +1,217 @@
+# -*- coding: utf-8 -*-
+"""把问题记录数据渲染为静态 HTML 展示页。
+
+输入 data 结构（由 issue_tracker 解析 MD 后传入）：
+{
+  "project": str,
+  "rounds": [ {round, status, time, title, issues:[
+        {seq, id, status, title, desc, solution, image, source}]} ],
+  "keep": int,
+  "archived": int,
+  "generated_at": str
+}
+状态：pending 待部署 / deployed 待验证 / verified 已销项 / flowed 已流转到下一轮
+"""
+from html import escape
+
+CSS = """
+  :root{
+    --bg:#f4f6fb; --card:#ffffff; --text:#1f2937; --muted:#6b7280;
+    --line:#e5e7eb; --brand:#4f46e5; --brand-soft:#eef2ff;
+    --pending:#d97706; --pending-bg:#fef3c7;
+    --deployed:#2563eb; --deployed-bg:#dbeafe;
+    --verified:#059669; --verified-bg:#d1fae5;
+    --flowed:#7c3aed; --flowed-bg:#ede9fe;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+    line-height:1.65;padding-bottom:60px}
+  .wrap{max-width:940px;margin:0 auto;padding:0 24px}
+  .hero{background:linear-gradient(135deg,#eef2ff 0%,#faf5ff 55%,#ecfeff 100%);
+    border-bottom:1px solid #e0e7ff;padding:38px 0 30px}
+  .hero .tag{display:inline-block;font-size:12px;letter-spacing:.08em;color:var(--brand);
+    background:#fff;border:1px solid #c7d2fe;border-radius:999px;padding:3px 12px;font-weight:600}
+  .hero h1{margin:14px 0 6px;font-size:28px;letter-spacing:-.02em}
+  .hero .meta{color:var(--muted);font-size:13px}
+  .hero .meta b{color:var(--text);font-weight:600}
+  .stats{display:grid;grid-template-columns:repeat(5,1fr);gap:14px;margin-top:22px}
+  .stat{background:#fff;border:1px solid var(--line);border-radius:12px;padding:14px 16px;
+    box-shadow:0 1px 2px rgba(16,24,40,.04)}
+  .stat .n{font-size:24px;font-weight:700;line-height:1.1}
+  .stat .l{font-size:12px;color:var(--muted);margin-top:4px}
+  .legend{display:flex;flex-wrap:wrap;gap:8px;margin:24px 0 10px;font-size:12px;color:var(--muted)}
+  .legend span{display:inline-flex;align-items:center;gap:6px;background:#fff;
+    border:1px solid var(--line);border-radius:999px;padding:4px 10px}
+  .dot{width:8px;height:8px;border-radius:50%;display:inline-block}
+  .round{background:var(--card);border:1px solid var(--line);border-radius:16px;
+    margin:16px 0;overflow:hidden;box-shadow:0 4px 16px rgba(16,24,40,.05)}
+  .round.latest{border-color:#c7d2fe;box-shadow:0 6px 24px rgba(79,70,229,.12)}
+  .round-head{display:flex;align-items:center;gap:12px;padding:16px 20px;
+    border-bottom:1px solid var(--line);background:#fafbff;flex-wrap:wrap}
+  .round.latest .round-head{background:linear-gradient(90deg,#eef2ff,#fafbff)}
+  .round-head h2{margin:0;font-size:17px}
+  .round-time{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
+  .badge{font-size:11px;font-weight:700;padding:3px 10px;border-radius:999px;white-space:nowrap}
+  .b-pending{color:var(--pending);background:var(--pending-bg)}
+  .b-deployed{color:var(--deployed);background:var(--deployed-bg)}
+  .b-verified{color:var(--verified);background:var(--verified-bg)}
+  .b-flowed{color:var(--flowed);background:var(--flowed-bg)}
+  .round-head .spacer{flex:1}
+  .round-head .count{font-size:12px;color:var(--muted)}
+  .progress{height:4px;background:#eef2f7}
+  .progress i{display:block;height:100%;background:linear-gradient(90deg,#34d399,#059669)}
+  .issues{padding:6px 20px 16px}
+  .issue{display:flex;gap:14px;padding:16px 0;border-bottom:1px dashed var(--line)}
+  .issue:last-child{border-bottom:0}
+  .num{flex:0 0 30px;height:30px;border-radius:9px;background:var(--brand-soft);
+    color:var(--brand);font-weight:700;font-size:13px;display:flex;align-items:center;justify-content:center}
+  .issue-body{flex:1;min-width:0}
+  .issue-title{font-weight:700;font-size:15px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+  .issue-title .state{width:9px;height:9px;border-radius:50%;display:inline-block;flex:0 0 auto}
+  .s-pending{background:var(--pending)} .s-deployed{background:var(--deployed)}
+  .s-verified{background:var(--verified)} .s-flowed{background:var(--flowed)}
+  .issue-time{margin:5px 0 8px;font-size:11px;color:var(--muted);
+    font-variant-numeric:tabular-nums;display:flex;flex-wrap:wrap;gap:12px}
+  .issue-time span{display:inline-flex;align-items:center;gap:4px}
+  .issue-time .done{color:var(--verified)}
+  .desc{margin:6px 0 10px;font-size:14px;color:#374151}
+  .source{margin:0 0 10px;font-size:12px;color:var(--flowed);
+    background:var(--flowed-bg);border-radius:6px;padding:5px 10px;display:inline-block}
+  .sol{background:#f8fafc;border-left:3px solid #a5b4fc;border-radius:0 8px 8px 0;
+    margin-top:10px;padding:8px 12px;font-size:13px;color:#334155}
+  .sol b{color:var(--brand)}
+  .shot{margin-top:12px;border:1px solid var(--line);border-radius:10px;
+    overflow:hidden;background:#fff;max-width:420px}
+  .shot img{display:block;width:100%;height:auto}
+  .shot .cap{font-size:11px;color:var(--muted);padding:6px 10px;background:#fafafa;border-top:1px solid var(--line)}
+  .note{margin-top:24px;background:#fff;border:1px dashed #cbd5e1;border-radius:12px;
+    padding:16px 20px;font-size:13px;color:var(--muted)}
+  .note b{color:var(--text)}
+  .note ol{margin:8px 0 0;padding-left:20px}
+  footer{text-align:center;color:#9ca3af;font-size:12px;margin-top:30px;line-height:1.8}
+"""
+
+LABEL = {"pending": "⏳ 待部署", "deployed": "🚀 已部署 · 待验证",
+         "verified": "✅ 已验证销项", "flowed": "↪️ 已流转到下一轮"}
+SHORT = {"pending": "待部署", "deployed": "待验证", "verified": "已销项", "flowed": "已流转"}
+
+
+def _stat(n, label, color=""):
+    style = f' style="color:{color}"' if color else ""
+    return f'<div class="stat"><div class="n"{style}>{n}</div><div class="l">{escape(label)}</div></div>'
+
+
+def render(data):
+    rounds = data["rounds"]
+    total = sum(len(r["issues"]) for r in rounds)
+    verified = sum(1 for r in rounds for i in r["issues"] if i["status"] == "verified")
+    flowed = sum(1 for r in rounds for i in r["issues"] if i["status"] in ("flowed", "rework"))
+    pending = sum(1 for r in rounds for i in r["issues"] if i["status"] == "pending")
+    deployed = sum(1 for r in rounds for i in r["issues"] if i["status"] == "deployed")
+
+    stats = "".join([
+        _stat(len(rounds), "当前轮次"),
+        _stat(total, "问题总数"),
+        _stat(verified, "已销项", "var(--verified)"),
+        _stat(flowed, "已流转", "var(--flowed)"),
+        _stat(pending + deployed, "待验证"),
+    ])
+
+    legend = "".join(
+        f'<span><i class="dot s-{k}"></i>{v}</span>' for k, v in LABEL.items()
+    )
+
+    blocks = []
+    for idx, r in enumerate(rounds):
+        issues = r["issues"]
+        done = sum(1 for i in issues if i["status"] == "verified")
+        pct = round(done / len(issues) * 100) if issues else 0
+        latest = " latest" if idx == 0 else ""
+        st = r["status"]
+        states = [i["status"] for i in issues]
+        if "flowed" in states or "rework" in states:
+            badge_cls, badge_txt = "b-flowed", "↪️ 含流转"
+        else:
+            badge_cls, badge_txt = f"b-{st}", LABEL.get(st, SHORT.get(st, st))
+        head = (
+            f'<div class="round-head">'
+            f'<h2>{escape(r["title"] or "问题记录")} · 第 {r["round"]} 轮</h2>'
+            f'<span class="round-time">🕐 {escape(r["time"])}</span>'
+            f'<span class="badge {badge_cls}">{badge_txt}</span>'
+            f'<span class="spacer"></span>'
+            f'<span class="count">{len(issues)} 个问题 · {done} 已销项</span>'
+            f'</div>'
+            f'<div class="progress"><i style="width:{pct}%"></i></div>'
+        )
+        items = []
+        for it in issues:
+            ist = it["status"]
+            state = f'<i class="state s-{ist}"></i>'
+            badge = (f'<span class="badge b-{ist}">{LABEL.get(ist, SHORT.get(ist, ist))}</span>'
+                     if ist in ("verified", "flowed", "deployed", "rework") else "")
+            sol = ""
+            if it.get("solution"):
+                sol = f'<div class="sol"><b>方案：</b>{escape(it["solution"])}</div>'
+            shot = ""
+            if it.get("image"):
+                shot = (f'<div class="shot"><img src="{escape(it["image"], quote=True)}" '
+                        f'alt="{escape(it["title"], quote=True)}">'
+                        f'<div class="cap">配图：{escape(it["title"])}</div></div>')
+            source = ""
+            if it.get("source"):
+                source = f'<div class="source">↪️ {escape(it["source"])}</div>'
+            tline = ""
+            if it.get("time") or it.get("done"):
+                parts = []
+                if it.get("time"):
+                    parts.append(f'<span>🕐 创建 {escape(it["time"])}</span>')
+                if it.get("done"):
+                    parts.append(f'<span class="done">✅ 处理 {escape(it["done"])}</span>')
+                tline = f'<div class="issue-time">{"".join(parts)}</div>'
+            items.append(
+                f'<div class="issue"><div class="num">{it["seq"]}</div>'
+                f'<div class="issue-body">'
+                f'<div class="issue-title">{state}{escape(it["title"])}{badge}</div>'
+                f'{tline}{source}<p class="desc">{escape(it["desc"])}</p>{shot}{sol}'
+                f'</div></div>'
+            )
+        blocks.append(
+            f'<section class="round{latest}">{head}<div class="issues">{"".join(items)}</div></section>'
+        )
+
+    return f"""<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>开发问题记录 · {escape(data['project'])}</title>
+<style>{CSS}</style>
+</head>
+<body>
+<div class="hero"><div class="wrap">
+  <span class="tag">DEV ISSUE TRACKER · 开发问题记录</span>
+  <h1>开发问题记录</h1>
+  <div class="meta">项目：<b>{escape(data['project'])}</b> &nbsp;·&nbsp;
+    生成时间：<b>{escape(data['generated_at'])}</b> &nbsp;·&nbsp;
+    存档策略：<b>仅保留最近 {data['keep']} 轮</b></div>
+  <div class="stats">{stats}</div>
+</div></div>
+<div class="wrap">
+  <div class="legend">{legend}</div>
+  {''.join(blocks) if blocks else '<div class="note">暂无问题记录。</div>'}
+  <div class="note">
+    <b>使用说明</b>
+    <ol>
+      <li>每轮可包含多个问题。开发期间只改代码、记录问题，<b>不执行部署</b>；攒够后由你下达部署指令。</li>
+      <li>部署后输出本页，由你逐项确认 Bug 是否真的修好了。</li>
+      <li>验证通过标记 <b>✅ 已销项</b>；未通过的标记 <b>↪️ 已流转到下一轮</b>，
+        原问题记录保留并标注流转，同时作为新一轮问题置顶记录（含来源与新方案）。</li>
+      <li>轮次按时间<b>由近及远</b>排列；超过 {data['keep']} 轮的历史自动归档至
+        <code>archive/DEV_ISSUES_ARCHIVE.md</code>（当前已归档 <b>{data['archived']}</b> 轮）。</li>
+    </ol>
+  </div>
+  <footer>由 dev-issue-tracker 技能生成 · 时间戳精确到秒 · 静态页面无卡顿</footer>
+</div>
+</body>
+</html>"""

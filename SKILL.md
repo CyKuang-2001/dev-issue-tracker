@@ -1,0 +1,132 @@
+---
+name: dev-issue-tracker
+version: "1.0.0"
+display_name: "开发问题记录与批量部署验证"
+display_name_en: "Dev Issue Tracker & Batch Deploy Verification"
+description: "记录开发过程中的问题与修复方案，避免在每次修改后重复部署 docker+k3s 开发环境。开发时只改代码并记录问题，累积后一次性部署，输出 HTML 文档供用户手动验证，再逐项销项；未修复的问题重新排查并作为新一轮记录。当用户在开发中遇到 bug、希望记录问题、抱怨部署耗时、要求批量部署验证、或提到『问题记录/开发问题文档/逐项销项』时触发。"
+description_zh: "记录开发过程中的问题与修复方案，避免在每次修改后重复部署 docker+k3s 开发环境。开发时只改代码并记录问题，累积后一次性部署，输出文档供用户手动验证，再逐项销项；未修复的问题重新排查并作为新一轮记录。"
+description_en: "Track development issues and fixes to avoid redeploying a slow docker+k3s environment after every change. Change code and log issues during development, then deploy once in a batch, output a document for manual verification, and resolve items one by one. Unfixed issues are re-investigated and logged as a new round."
+agent_created: true
+---
+
+# 开发问题记录与批量部署验证
+
+## 目的
+
+解决"改一个问题 → 重新部署 docker+k3s 环境（耗时且阻塞）→ 才能验证"的低效循环。本技能把流程改成：**记录问题（只改代码，不部署）→ 累积 → 一次性部署 → 输出文档交给用户手动验证 → 逐项销项 / 流转到下一轮**。每轮可包含多个问题，测试反馈后通过的销项、未通过的流转到新一轮。
+
+## 何时使用
+
+- 用户在开发/调试中遇到 bug，需要记录问题和方案。
+- 用户抱怨每次改问题都要重新部署、太耗时。
+- 用户要求"先记着，攒够了再部署"或给出部署指令。
+- 用户反馈某些问题已修复 / 未修复，需要销项或流转到下一轮。
+
+## 核心原则（不可违背）
+
+1. **默认不部署**：用户未明确给出部署指令前，只修改代码、只记录问题，绝不执行任何部署命令。
+2. **状态由用户确认**：Agent 不得自行宣称 bug 已修复。只有用户明确反馈"已修复/验证通过"，才可销项。
+3. **流转留痕**：未修复的问题不覆盖旧记录——原问题标记 `flowed`（已流转到下一轮），并作为**新轮次**置顶记录（带来源与新方案）。
+4. **文档单一**：每个项目根目录固定一份 `DEV_ISSUES.md`。
+5. **简洁明了**：每个问题一段话描述现象 + 原因，多问题拆分，配图附在对应问题下。
+6. **HTML 交付**：用户查看的是生成的 `DEV_ISSUES.html`（排版清晰、状态可视化、秒级时间），MD 是机器管理真源。每次记录/部署/销项后都要重新生成 HTML。
+7. **时间精确到秒（轮次 + 每个问题）**：轮次锚点带 `time:`；每个问题锚点带 `time:`（创建）和 `done:`（销项/流转处理时间）。HTML 按轮次时间从近到远排列，并逐条显示每个问题的创建/处理时间。
+8. **存档防卡顿**：主文档只保留最近 N 轮（默认 20，可在 `.dev-issues.json` 配置 `keep`），更早轮次自动移入 `archive/DEV_ISSUES_ARCHIVE.md`。
+
+## 工具：issue_tracker.py
+
+所有文档写操作通过 `scripts/issue_tracker.py` 完成（幂等、状态可靠）。脚本路径（下文记为 `$TRACKER`）：
+
+```
+/home/Lenovo/.workbuddy/skills/dev-issue-tracker/scripts/issue_tracker.py
+```
+
+用 `python3 $TRACKER <子命令> <项目目录> [参数]` 调用。所有命令都输出 JSON（`ok` 表示成功）。
+
+| 子命令 | 用途 | 关键参数 |
+|--------|------|----------|
+| `init` | 初始化 `DEV_ISSUES.md`（已存在则不动） | — |
+| `add` | 追加一轮问题记录（新轮次置顶） | `--issues '<JSON数组>'`，可选 `--title`、`--round` |
+| `list` | 列出轮次与问题状态（JSON） | — |
+| `deploy` | 部署前将指定轮次标记为 deployed | `--round N` |
+| `resolve` | 销项：将问题标记为 verified | `--round N --issues '1,3'` |
+| `flow` | 流转（原子）：原问题标记 flowed + 新轮次记录该问题 | `--round N --issues '2'`，可选 `--title`、`--new-issues` |
+| `rework` | 兼容别名：仅标记 flowed，不生成新轮次 | `--round N --issues '2'` |
+| `image` | 保存配图并返回相对路径 | `--source <原图路径>`，可选 `--name` |
+| `html` | 由 MD 生成 `DEV_ISSUES.html` 展示页 | 可选 `--project <项目名>` |
+
+`html` 命令在每次 `add`/`deploy`/`resolve`/`flow` 之后都要执行，确保展示页与状态同步。生成后用 present_files 打开给用户看。
+
+`--issues` 的 JSON 数组元素格式：
+```json
+[
+  {"title":"问题简短标题","desc":"一段话描述现象与原因","solution":"简洁修复方案","image":"assets/dev-issues/xxx.png"},
+  {"title":"另一个问题","desc":"...","solution":"..."}
+]
+```
+`image` 可选，无图则省略该字段。
+
+`flow` 的 `--issues` 是原轮次中要流转的问题序号（如 `'2'` 或 `'1,3'`）；`--new-issues` 是与之一一对应的 JSON 数组，每项含 `title/desc/solution/image`，可附 `source` 覆盖默认来源文本。省略 `--new-issues` 时，脚本自动从原问题复制标题/描述/配图，方案留占位符「（待补充新方案）」由 Agent 补齐后写回。**实际使用中应先排查出新方案，再带 `--new-issues` 执行 flow**，确保一次到位。
+
+## 工作流程
+
+### 阶段 A：首次使用（初始化）
+
+1. 确认当前项目根目录（默认是工作区，若用户指定其他目录以其为准）。
+2. 执行 `python3 $TRACKER init <项目目录>`。
+3. 存档轮次默认 20。若用户希望调整，在项目根目录写 `.dev-issues.json`，内容如 `{"keep": 30}`。
+4. 若项目尚无可识别的部署方式，可记在心里，等部署阶段再查找。
+
+### 阶段 B：开发/修 bug（高频，默认不部署）
+
+每次用户报告一个问题：
+
+1. 排查并给出修复方案，**直接修改项目代码**。
+2. 用 `add` 追加记录。若当前存在未部署轮次（`list` 中 `status: pending` 的轮次），**追加到该轮次**（传 `--round N`），不要新建轮次；否则新建轮次。
+3. 用户发来截图时：先确定图片在对话中的本地路径，执行 `image --source <路径>` 存入项目，拿到相对路径后填入该问题的 `image` 字段。
+4. **不部署**，向用户简要确认"已记录并改好代码，未部署"。
+
+### 阶段 C：用户下达部署指令
+
+用户明确说"部署""可以部署了""部署吧"等：
+
+1. 在项目内查找部署脚本：依次检查 `deploy.sh`、`Makefile`、`docker-compose.yml`、`Dockerfile`、k3s/kubectl 相关 `.yaml`、README 的部署章节等。
+2. 确认部署命令。**找不到或不确定时，先向用户询问确切命令**，不要猜测执行。
+3. 执行部署命令，等待完成。
+4. 部署成功后执行 `deploy --round N` 更新状态。
+5. 执行 `html --project <项目名>` 生成展示页。
+6. **用 present_files 把 `DEV_ISSUES.html` 输出给用户**，请其手动测试（页面含秒级时间、状态徽章、配图、统计卡片）。
+
+### 阶段 D：用户验证反馈
+
+用户反馈测试结果后：
+
+- **全部/部分已修复**：对通过的问题执行 `resolve --round N --issues '序号'`，销项。
+- **某些未修复（流转到下一轮）**：
+  1. 重新排查，给出**与旧方案不同**的新方案（说明旧方案为何无效）。
+  2. 执行 `flow --round N --issues '序号' --new-issues '[...]' --title '新主题'`，一次性完成：
+     原问题标记 `flowed`（已流转到下一轮）、生成一个**新轮次置顶**记录该问题（含来源标注、新方案、必要配图）。
+  3. 继续阶段 B（只改代码不部署），等待下一次部署指令，回到阶段 C。
+
+> 流转后原轮次里的问题保留为 `flowed`（状态徽章「↪️ 已流转到下一轮」），新轮次里的问题为 `pending`，两者通过来源文本互相印证。
+
+> 全程用 `list` 随时核对状态，确保没有重复记录或漏销项。
+
+## 文档格式细则
+
+见 `references/doc-format.md`（状态锚点、轮次置顶、简洁要求、流转规则、配图规范）。模板见 `assets/round-template.md`。
+
+状态共四种：`pending` 待部署 / `deployed` 已部署待验证 / `verified` 已销项 / `flowed` 已流转到下一轮。轮次状态由脚本按问题状态自动重算（含 flowed 则轮次显示「↪️ 含流转」）。
+
+每个问题的时间节点由脚本自动写入锚点：`time:` 为创建时间（`add`/`flow` 时），`done:` 为处理时间（`deploy`/`resolve`/`flow`/`rework` 时）。HTML 逐条显示「🕐 创建 …」与「✅ 处理 …」，不要手改。
+
+## 注意事项
+
+- 不要擅自执行 `deploy`、`kubectl apply`、`docker compose up` 等部署动作，除非用户明确指令。
+- 部署命令因项目而异，务必从项目实际脚本读取，无法确认时询问用户。
+- 每轮内容保持简洁：一个问题描述尽量一段话；多个问题必须拆分编号；配图必须挂在对应问题项下。
+- `round`/`issue` 状态标记是机器锚点，禁止手改或删除。
+- 记录问题时保留用户原话中的关键现象，便于后续验证对照。
+- 主文档超过 `keep` 轮时脚本自动归档最旧轮次到 `archive/DEV_ISSUES_ARCHIVE.md`，无需手动干预，也不要从归档里改动状态。
+- 交付给用户看的永远是 HTML；MD 只作为脚本管理状态的真源，一般不直接展示。
+- HTML 按轮次时间由近及远排列，秒级时间来自轮次锚点，不要手改时间。
