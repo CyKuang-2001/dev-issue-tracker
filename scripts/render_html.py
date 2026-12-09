@@ -221,7 +221,7 @@ def render(data):
             badge_cls, badge_txt = f"b-{st}", LABEL.get(st, SHORT.get(st, st))
         head = (
             f'<div class="round-head">'
-            f'<h2>{escape(r["title"] or "问题记录")} · 第 {r["round"]} 轮</h2>'
+            f'<h2>第 {r["round"]} 轮</h2>'
             f'<span class="round-time">🕐 {escape(r["time"])}</span>'
             f'<span class="badge {badge_cls}">{badge_txt}</span>'
             f'<span class="spacer"></span>'

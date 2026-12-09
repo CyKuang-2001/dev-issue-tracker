@@ -49,8 +49,16 @@ DEFAULT_SCOPE = "default"          # 无会话 ID 时的兜底作用域
 
 
 def current_session_id():
-    """读取当前 WorkBuddy 会话 ID；同一会话内稳定，不同会话不同。"""
-    for key in ("CODEBUDDY_SESSION_ID", "CLAUDE_SESSION_ID", "WORKBUDDY_SESSION_ID"):
+    """读取当前 harness 的会话 ID（若提供）。同一会话内稳定，不同会话不同。
+
+    不同 harness 注入的会话 ID 环境变量名不统一，这里按常见约定依次探测；
+    取不到时返回空串，由 safe_scope 回退到 default（调用方也可显式传 --scope）。
+    """
+    for key in (
+        "CODEBUDDY_SESSION_ID", "WORKBUDDY_SESSION_ID", "CLAUDE_SESSION_ID",
+        "CURSOR_SESSION_ID", "GEMINI_SESSION_ID", "CODEX_SESSION_ID",
+        "AGENT_SESSION_ID", "SESSION_ID",
+    ):
         val = os.environ.get(key, "").strip()
         if val:
             return val

@@ -87,5 +87,5 @@
 
 - **不擅自部署**：除非用户明确给出部署指令，否则只改代码、只记录问题，绝不执行部署命令。
 - **部署脚本**：执行部署前，先在项目内查找部署脚本（如 `deploy.sh`、`Makefile`、`docker-compose.yml`、`k3s`/`kubectl` 相关 yaml、项目 README 的部署章节等），确认命令后再执行；找不到时需向用户询问部署命令。
-- **部署后输出 HTML**：部署完成后重新生成 HTML，用 present_files 交给用户手动测试确认。
+- **部署后输出 HTML**：部署完成后重新生成 HTML，用当前 harness 的文件展示/预览能力交给用户手动测试确认；没有该能力时直接告知用户 HTML 文件路径（`<项目根>/.dev-issues/<scope>/DEV_ISSUES.html`）。
 - **用户是验证主体**：Agent 不得自行宣称 bug 已修复，只有用户反馈后才可 `resolve` 销项。

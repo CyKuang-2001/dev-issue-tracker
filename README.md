@@ -1,6 +1,6 @@
 # dev-issue-tracker
 
-一个 WorkBuddy 技能：把「改一个问题就重新部署一次 docker+k3s 环境」的低效循环，改成「记录问题 → 批量部署 → 手动验证 → 逐项销项 / 流转」的高效闭环。
+一个**标准 Agent Skill**（非某个工具专属）：把「改一个问题就重新部署一次耗时开发环境」的低效循环，改成「记录问题 → 批量部署 → 手动验证 → 逐项销项 / 流转」的高效闭环。遵循开放的 Agent Skills 结构（`SKILL.md` + `scripts/` + `references/` + `assets/`），可被 Claude Code、Codex CLI、Cursor、GitHub Copilot、Gemini CLI、WorkBuddy 等多种 harness 使用。核心脚本只依赖 Python 3 标准库，无第三方依赖。
 
 开发中遇到 bug 时**只改代码、只记录问题，不部署**；等积累到一批后统一部署，输出一份排版清晰的 HTML 页面供你逐项手动验证。验证通过的销项，未通过的重新排查并作为新一轮记录（保留旧记录、标注来源与新方案）。
 
@@ -16,13 +16,27 @@
 
 ## 安装
 
-把本仓库放到 WorkBuddy 的用户技能目录：
+把整个仓库放到所用 harness 的技能目录即可（项目级放项目根、用户级放家目录）。常见默认目录：
+
+| Harness | 项目级 | 用户级 |
+|---------|-------|-------|
+| Claude Code | `.claude/skills/` | `~/.claude/skills/` |
+| Codex CLI | `.agents/skills/` | `~/.agents/skills/` |
+| Cursor | `.agents/skills/` / `.cursor/skills/` | `~/.agents/skills/` |
+| GitHub Copilot | `.agents/skills/` / `.github/skills/` | `~/.copilot/skills/` |
+| Gemini CLI | `.agents/skills/` / `.gemini/skills/` | `~/.agents/skills/` |
+| WorkBuddy | `.workbuddy/skills/` | `~/.workbuddy/skills/` |
 
 ```bash
-git clone https://github.com/CyKuang-2001/dev-issue-tracker.git ~/.workbuddy/skills/dev-issue-tracker
+# 示例：克隆到统一 canonical 目录
+git clone https://github.com/CyKuang-2001/dev-issue-tracker.git \
+  "$HOME/.agents/skills/dev-issue-tracker"
+
+# 需要时给其它 harness 建软链（单一源码、多端同步）
+ln -s "$HOME/.agents/skills/dev-issue-tracker" "$HOME/.claude/skills/dev-issue-tracker"
 ```
 
-或在 WorkBuddy 中直接安装该技能。
+部分 harness 没有自动触发能力，需在对话中显式点名技能，或在 `AGENTS.md` / `CLAUDE.md` / `.cursor/rules/*.mdc` 等指令文件中写明触发规则。**完整安装矩阵、软链方案、无自动触发时的引用方式，见 `references/installation.md`。**
 
 ## 目录结构
 
@@ -31,6 +45,7 @@ SKILL.md                      技能主说明（触发条件、流程、命令�
 scripts/issue_tracker.py      核心 CLI：初始化/记录/部署/销项/流转/配图/生成 HTML
 scripts/render_html.py        Markdown → HTML 渲染器
 references/doc-format.md      问题记录文档格式规范
+references/installation.md    跨 harness 安装与适配（目录矩阵、软链、显式引用、会话隔离）
 assets/round-template.md      轮次模板
 dev-issues-sample.html        展示样例（多轮、多问题、销项、流转、配图、逐任务时间）
 ```
@@ -49,13 +64,13 @@ dev-issues-sample.html        展示样例（多轮、多问题、销项、流�
 ```
 
 - **项目隔离**：靠 `project_dir` 参数，不同项目目录天然不同。
-- **会话隔离**：靠 `--scope`（默认当前会话 ID，环境变量 `CODEBUDDY_SESSION_ID`），同一会话稳定、不同会话不同；也可显式传 `--scope myfeature` 手动分组。
+- **会话隔离**：靠 `--scope`（默认探测当前 harness 的会话 ID 环境变量，如 `CODEBUDDY_SESSION_ID` / `CLAUDE_SESSION_ID` / `CURSOR_SESSION_ID` 等；取不到则回退 `default`），也可显式传 `--scope myfeature` 手动分组。详见 `references/installation.md`。
 - 每个命令的 JSON 输出都带 `scope` 和 `state_root`，方便核对落在哪个隔离目录。
 
 ## 典型用法
 
 ```bash
-TRACKER="$HOME/.workbuddy/skills/dev-issue-tracker/scripts/issue_tracker.py"
+TRACKER="<技能目录>/scripts/issue_tracker.py"   # 如 ~/.agents/skills/dev-issue-tracker/scripts/issue_tracker.py
 PROJECT="/path/to/your/project"   # 你的项目根目录
 
 # 初始化（默认按当前会话 ID 建隔离目录，可用 --scope 指定）

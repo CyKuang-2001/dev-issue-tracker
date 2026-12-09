@@ -1,12 +1,6 @@
 ---
 name: dev-issue-tracker
-version: "1.0.0"
-display_name: "开发问题记录与批量部署验证"
-display_name_en: "Dev Issue Tracker & Batch Deploy Verification"
-description: "记录开发过程中的问题与修复方案，避免在每次修改后重复部署 docker+k3s 开发环境。开发时只改代码并记录问题，累积后一次性部署，输出 HTML 文档供用户手动验证，再逐项销项；未修复的问题重新排查并作为新一轮记录。当用户在开发中遇到 bug、希望记录问题、抱怨部署耗时、要求批量部署验证、或提到『问题记录/开发问题文档/逐项销项』时触发。"
-description_zh: "记录开发过程中的问题与修复方案，避免在每次修改后重复部署 docker+k3s 开发环境。开发时只改代码并记录问题，累积后一次性部署，输出文档供用户手动验证，再逐项销项；未修复的问题重新排查并作为新一轮记录。"
-description_en: "Track development issues and fixes to avoid redeploying a slow docker+k3s environment after every change. Change code and log issues during development, then deploy once in a batch, output a document for manual verification, and resolve items one by one. Unfixed issues are re-investigated and logged as a new round."
-agent_created: true
+description: "记录开发过程中的问题与修复方案，避免在每次修改后重复部署耗时的开发环境。开发时只改代码并记录问题，累积后一次性部署，输出 HTML 文档供用户手动验证，再逐项销项；未修复的问题重新排查并作为新一轮记录。Track dev issues and fixes to avoid redeploying a slow environment after every change: log issues while coding, deploy once in a batch, output an HTML page for manual verification, then resolve items one by one or flow unresolved ones into a new round. Use when the user reports a bug, wants to log issues, complains about slow redeploys, asks for batch deploy verification, or mentions issue records / dev issue docs / per-item sign-off."
 ---
 
 # 开发问题记录与批量部署验证
@@ -35,13 +29,19 @@ agent_created: true
 
 ## 工具：issue_tracker.py
 
-所有文档写操作通过 `scripts/issue_tracker.py` 完成（幂等、状态可靠）。脚本路径（下文记为 `$TRACKER`）：
+所有文档写操作通过 `scripts/issue_tracker.py` 完成（幂等、状态可靠）。脚本位于**本技能目录**下，记为 `$TRACKER`：
 
 ```
-/home/Lenovo/.workbuddy/skills/dev-issue-tracker/scripts/issue_tracker.py
+<技能目录>/scripts/issue_tracker.py
 ```
 
-用 `python3 $TRACKER <子命令> <项目目录> [--scope <作用域>] [参数]` 调用。所有命令都输出 JSON（`ok` 表示成功）。
+`<技能目录>` 是你安装本技能的位置，例如 `~/.claude/skills/dev-issue-tracker/`、`.agents/skills/dev-issue-tracker/`、`~/.workbuddy/skills/dev-issue-tracker/` 等（见 `references/installation.md`）。为方便调用，可先设好变量：
+
+```bash
+TRACKER="<技能目录>/scripts/issue_tracker.py"
+```
+
+用 `python3 "$TRACKER" <子命令> <项目目录> [--scope <作用域>] [参数]` 调用。所有命令都输出 JSON（`ok` 表示成功）。**本技能只依赖 Python 3 标准库，无需安装任何第三方包。**
 
 ## 对话间隔离（避免串记录）
 
@@ -57,7 +57,7 @@ agent_created: true
 ```
 
 - **项目隔离**：靠 `project_dir` 参数，不同项目的目录天然不同。
-- **会话隔离**：靠 `--scope` 作用域。**默认取当前会话 ID**（环境变量 `CODEBUDDY_SESSION_ID` 等），同一会话内稳定、不同会话不同，因此不同对话不会串记录。也可显式传 `--scope myfeature` 手动分组。
+- **会话隔离**：靠 `--scope` 作用域。默认取当前会话 ID（依次探测 `CODEBUDDY_SESSION_ID`、`CLAUDE_SESSION_ID`、`CURSOR_SESSION_ID`、`GEMINI_SESSION_ID`、`CODEX_SESSION_ID`、`WORKBUDDY_SESSION_ID` 等环境变量），同一会话内稳定、不同会话不同，因此不同对话不会串记录。若当前 harness 未提供会话 ID 环境变量，可显式传 `--scope myfeature` 手动分组。详见 `references/installation.md` 的会话隔离一节。
 - 每个 `init`/`add`/`html` 的 JSON 输出都带 `scope` 与 `state_root`，便于核对当前操作落在哪个隔离目录。
 - 迁移：旧版直接放在项目根的 `DEV_ISSUES.md` 不再被读取；如需沿用，可手动把旧文件复制到 `.dev-issues/<对应作用域>/DEV_ISSUES.md`。
 
@@ -75,7 +75,7 @@ agent_created: true
 
 **所有子命令都接受可选 `--scope <作用域>`**：默认当前会话 ID，用于会话间物理隔离；多个会话/多个功能分支可各用各的作用域，绝不串记录。
 
-`html` 命令在每次 `add`/`deploy`/`resolve`/`flow` 之后都要执行，确保展示页与状态同步。生成后用 present_files 打开给用户看。
+`html` 命令在每次 `add`/`deploy`/`resolve`/`flow` 之后都要执行，确保展示页与状态同步。生成后把 `DEV_ISSUES.html` 展示给用户查看（在工作区中打开该文件，或用当前 harness 提供的文件展示/预览能力；若没有此类能力，直接告知用户文件路径）。
 
 `--issues` 的 JSON 数组元素格式：
 ```json
@@ -115,7 +115,7 @@ agent_created: true
 3. 执行部署命令，等待完成。
 4. 部署成功后执行 `deploy --round N` 更新状态。
 5. 执行 `html --project <项目名>` 生成展示页。
-6. **用 present_files 把 `DEV_ISSUES.html` 输出给用户**，请其手动测试（页面含秒级时间、状态徽章、配图、统计卡片）。
+6. **把 `DEV_ISSUES.html` 展示给用户**，请其手动测试（页面含秒级时间、状态徽章、配图、统计卡片）。用当前 harness 提供的文件展示/预览能力打开；若没有此类能力，直接告知用户文件路径（位于 `<项目根>/.dev-issues/<scope>/DEV_ISSUES.html`）。
 
 ### 阶段 D：用户验证反馈
 
@@ -135,6 +135,10 @@ agent_created: true
 ## 文档格式细则
 
 见 `references/doc-format.md`（状态锚点、轮次置顶、简洁要求、流转规则、配图规范）。模板见 `assets/round-template.md`。
+
+## 跨 harness 适配
+
+本技能遵循开放的 Agent Skills 结构（`SKILL.md` + `scripts/` + `references/` + `assets/`），可被 Claude Code、Codex CLI、Cursor、GitHub Copilot、Gemini CLI、WorkBuddy 等多种 harness 使用。安装目录、软链统一方案、无自动触发时如何显式引用、会话隔离的处理，见 `references/installation.md`。
 
 状态共四种：`pending` 待部署 / `deployed` 已部署待验证 / `verified` 已销项 / `flowed` 已流转到下一轮。轮次状态由脚本按问题状态自动重算（含 flowed 则轮次显示「↪️ 含流转」）。
 
