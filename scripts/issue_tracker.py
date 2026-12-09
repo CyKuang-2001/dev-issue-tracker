@@ -89,7 +89,7 @@ ROUND_RE = re.compile(
 )
 ISSUE_RE = re.compile(
     r"<!--\s*issue:(\d+-\d+)\s+status:(\w+)"
-    r"(?:\s+time:([\d\- :]+?))?(?:\s+done:([\d\- :]+?))?\s*-->"
+    r"(?:\s+time:([\d\- :]+?))?(?:\s+done:([\d\- :]+?))?(?:\s+lineage:([\w-]+?))?\s*-->"
 )
 
 HEADER = """# 开发问题记录
@@ -169,8 +169,8 @@ def block_time(block):
 
 
 def block_issues(block):
-    """返回 [(id, status, created_time, done_time), ...]。"""
-    return [(m.group(1), m.group(2), m.group(3) or "", m.group(4) or "")
+    """返回 [(id, status, created_time, done_time, lineage), ...]。"""
+    return [(m.group(1), m.group(2), m.group(3) or "", m.group(4) or "", m.group(5) or "")
             for m in ISSUE_RE.finditer(block)]
 
 
@@ -186,7 +186,9 @@ def render_issue(rid, seq, item, ts=None):
     sol = str(item.get("solution", "")).strip()
     img = str(item.get("image", "")).strip()
     source = str(item.get("source", "")).strip()
-    lines = [f"{seq}. <!-- issue:{iid} status:pending time:{ts} --> **{t}** — {desc}"]
+    lineage = str(item.get("lineage", "")).strip() or iid
+    lin_part = f" lineage:{lineage}" if lineage else ""
+    lines = [f"{seq}. <!-- issue:{iid} status:pending time:{ts}{lin_part} --> **{t}** — {desc}"]
     if source:
         lines.append(f"   - 来源：{source}")
     if img:
@@ -273,6 +275,7 @@ def parse_rounds(state_root):
             iid, st = m2.group(1), m2.group(2)
             itime = (m2.group(3) or "").strip()
             idone = (m2.group(4) or "").strip()
+            anchor_lin = (m2.group(5) or "").strip()
             seq = int(iid.split("-")[1]) if "-" in iid else i
             block_text = b[m2.end():]
             stop = ISSUE_RE.search(block_text)
@@ -302,7 +305,7 @@ def parse_rounds(state_root):
                     desc = ln.strip("0123456789. ").strip()
             issues.append({
                 "seq": seq, "id": iid, "status": st,
-                "time": itime, "done": idone,
+                "time": itime, "done": idone, "lineage": anchor_lin,
                 "title": title_txt or iid, "desc": desc,
                 "solution": sol, "image": img, "source": source,
             })
@@ -310,6 +313,49 @@ def parse_rounds(state_root):
             "round": rid, "status": block_status(b), "time": block_time(b),
             "title": title, "issues": issues,
         })
+    return resolve_lineages(rounds)
+
+
+def resolve_lineages(rounds):
+    """为每条记录解析出根 lineage（同一逻辑问题的所有流转记录共用）。
+
+    新文档 issue 锚点里已写入 lineage，直接用；旧文档没有锚点时，
+    依据「由第 N 轮 X-Y 流转」来源文本多跳追溯到最初的问题编号。
+    这样顶部统计可按 lineage 去重，避免流转问题被重复计数。
+    """
+    index = {}
+    for r in rounds:
+        for it in r["issues"]:
+            index[it["id"]] = it
+    flow_re = re.compile(r"由第\s*\d+\s*轮\s*(\d+-\d+)\s*流转")
+
+    def parent_of(it):
+        if it.get("lineage"):
+            return it["lineage"]
+        m = flow_re.search(it.get("source", "") or "")
+        return m.group(1) if m else None
+
+    memo = {}
+
+    def root_of(iid, stack):
+        if iid in memo:
+            return memo[iid]
+        if iid in stack:
+            return iid
+        it = index.get(iid)
+        if not it:
+            return iid
+        parent = parent_of(it)
+        if not parent or parent == iid:
+            memo[iid] = iid
+            return iid
+        root = root_of(parent, stack | {iid})
+        memo[iid] = root
+        return root
+
+    for r in rounds:
+        for it in r["issues"]:
+            it["lineage"] = root_of(it["id"], set())
     return rounds
 
 
@@ -380,8 +426,8 @@ def cmd_list(args):
     _, blocks = split_blocks(read_doc(state_root))
     result = [
         {"round": rid, "status": block_status(b), "time": block_time(b),
-         "issues": [{"id": iid, "status": st, "time": t, "done": d}
-                    for iid, st, t, d in block_issues(b)]}
+         "issues": [{"id": iid, "status": st, "time": t, "done": d, "lineage": lin}
+                    for iid, st, t, d, lin in block_issues(b)]}
         for rid, b in blocks
     ]
     print(json.dumps(result, ensure_ascii=False, indent=2))
@@ -394,13 +440,16 @@ def _set_issue_status(content, issue_ids, new_status, done_ts=None):
 
     def repl(m):
         nonlocal count
-        iid, old, created, _done = m.group(1), m.group(2), m.group(3), m.group(4)
+        iid, old, created, _done, lineage = (
+            m.group(1), m.group(2), m.group(3), m.group(4), m.group(5))
         if iid in issue_ids and old != new_status:
             count += 1
             parts = [f"issue:{iid}", f"status:{new_status}"]
             if created:
                 parts.append(f"time:{created.strip()}")
             parts.append(f"done:{done_ts}")
+            if lineage:
+                parts.append(f"lineage:{lineage.strip()}")
             return "<!-- " + " ".join(parts) + " -->"
         return m.group(0)
 
@@ -413,7 +462,7 @@ def _refresh_block_statuses(content):
 
     def fix_block(block):
         issues = block_issues(block)
-        statuses = [s for _, s, _, _ in issues]
+        statuses = [s for _, s, _, _, _ in issues]
         if statuses and all(s == "verified" for s in statuses):
             st = "verified"
         elif "flowed" in statuses or "rework" in statuses:
@@ -439,7 +488,7 @@ def cmd_deploy(args):
     match = next((b for rid, b in blocks if rid == args.round), None)
     if match is None:
         raise ValueError(f"找不到第 {args.round} 轮")
-    ids = [iid for iid, st, _, _ in block_issues(match) if st == "pending"]
+    ids = [iid for iid, st, _, _, _ in block_issues(match) if st == "pending"]
     ts = now_str()
     content, count = _set_issue_status(content, ids, "deployed", done_ts=ts)
     content = re.sub(
@@ -476,7 +525,8 @@ def extract_issue_from_block(block, iid):
             break
     if target is None:
         return {"title": iid, "desc": "", "image": "", "source": "",
-                "old_solution": ""}
+                "old_solution": "", "lineage": iid}
+    lineage = (target.group(5) or "").strip() or iid
     after = block[target.end():]
     stop = ISSUE_RE.search(after)
     if stop:
@@ -497,7 +547,7 @@ def extract_issue_from_block(block, iid):
             title_txt = mm.group(1).strip() if mm else iid
             desc = ln.split("**", 2)[-1].lstrip(" —-").strip()
     return {"title": title_txt or iid, "desc": desc, "image": img,
-            "old_solution": old_sol}
+            "old_solution": old_sol, "lineage": lineage}
 
 
 def cmd_flow(args):
@@ -525,7 +575,7 @@ def cmd_flow(args):
                        "title": "", "issues": []}]}
     # 直接复用内部解析：构造一个临时文档
     old_issues = {}
-    for iid, st, _, _ in block_issues(src):
+    for iid, st, _, _, _ in block_issues(src):
         old_issues[iid] = st
     for iid in ids:
         if iid not in old_issues:
@@ -550,6 +600,7 @@ def cmd_flow(args):
         item.setdefault("desc", o["desc"])
         item.setdefault("solution", "（待补充新方案）")
         item.setdefault("source", source)
+        item.setdefault("lineage", o["lineage"])
         if o["image"]:
             item.setdefault("image", o["image"])
         new_items[idx] = item
@@ -618,7 +669,7 @@ def cmd_next(args):
     issues = block_issues(src)
     if not issues:
         raise ValueError(f"第 {rid} 轮没有任何问题，无法进入下一轮")
-    status_by_id = {iid: st for iid, st, t, d in issues}
+    status_by_id = {iid: st for iid, st, t, d, lin in issues}
     all_ids = list(status_by_id.keys())
 
     def parse_seqs(raw):
@@ -676,6 +727,7 @@ def cmd_next(args):
         item.setdefault("desc", o["desc"])
         item.setdefault("solution", "（待补充新方案）")
         item.setdefault("source", source)
+        item.setdefault("lineage", o["lineage"])
         if o["image"]:
             item.setdefault("image", o["image"])
         new_items[idx] = item

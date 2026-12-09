@@ -11,6 +11,8 @@
   "generated_at": str
 }
 状态：pending 待部署 / deployed 待验证 / verified 已销项 / flowed 已流转到下一轮
+统计口径：按问题血缘 lineage 去重——同一问题流转多次只算一次；「问题总数」为
+独立问题数，「已销项/待验证」取最新状态，「已流转」为历史上发生过流转的独立问题数。
 """
 from html import escape
 
@@ -187,13 +189,33 @@ def _stat(n, label, color=""):
     return f'<div class="stat"><div class="n"{style}>{n}</div><div class="l">{escape(label)}</div></div>'
 
 
+def dedup_issues(rounds):
+    """按 lineage 归并同一逻辑问题的多次流转记录，返回 [(lineage, 当前状态, 是否曾流转)]。
+
+    轮次列表按「由近及远」排列（最新在前），因此第一次出现的 lineage 即为当前状态；
+    历史任一记录为 flowed/rework 则「曾流转」为真。这样顶部统计把流转问题只算一次
+    （含问题总数），当前状态用于待验证/已销项，是否曾流转用于「已流转」卡片。
+    """
+    seen = {}
+    for r in rounds:
+        for it in r["issues"]:
+            lin = it.get("lineage") or it["id"]
+            if lin in seen:
+                if it["status"] in ("flowed", "rework"):
+                    seen[lin] = (seen[lin][0], True)
+                continue
+            seen[lin] = (it["status"], it["status"] in ("flowed", "rework"))
+    return [(lin, cur, flowed) for lin, (cur, flowed) in seen.items()]
+
+
 def render(data):
     rounds = data["rounds"]
-    total = sum(len(r["issues"]) for r in rounds)
-    verified = sum(1 for r in rounds for i in r["issues"] if i["status"] == "verified")
-    flowed = sum(1 for r in rounds for i in r["issues"] if i["status"] in ("flowed", "rework"))
-    pending = sum(1 for r in rounds for i in r["issues"] if i["status"] == "pending")
-    deployed = sum(1 for r in rounds for i in r["issues"] if i["status"] == "deployed")
+    unique = dedup_issues(rounds)              # 按独立问题去重，流转不重复计数
+    total = len(unique)
+    verified = sum(1 for _, cur, _ in unique if cur == "verified")
+    flowed = sum(1 for _, _, ever in unique if ever)   # 历史上发生过流转的独立问题数
+    pending = sum(1 for _, cur, _ in unique if cur == "pending")
+    deployed = sum(1 for _, cur, _ in unique if cur == "deployed")
 
     stats = "".join([
         _stat(len(rounds), "当前轮次"),
@@ -295,6 +317,8 @@ def render(data):
         原问题记录保留并标注流转，同时作为新一轮问题置顶记录（含来源与新方案）。</li>
       <li>轮次按时间<b>由近及远</b>排列；超过 {data['keep']} 轮的历史自动归档至
         <code>archive/DEV_ISSUES_ARCHIVE.md</code>（当前已归档 <b>{data['archived']}</b> 轮）。</li>
+      <li>顶部统计<b>按问题去重</b>：同一问题流转多轮只算 1 个；「问题总数」为独立问题数，
+        「已销项/待验证」取最新状态，「已流转」为曾流转过的独立问题数。</li>
     </ol>
   </div>
   <footer>由 dev-issue-tracker 技能生成 · 时间戳精确到秒 · 静态页面无卡顿</footer>
