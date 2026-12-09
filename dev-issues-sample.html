@@ -73,7 +73,19 @@
   .sol b{color:var(--brand)}
   .shot{margin-top:12px;border:1px solid var(--line);border-radius:10px;
     overflow:hidden;background:#fff;max-width:420px}
-  .shot img{display:block;width:100%;height:auto}
+  .shot img{display:block;width:100%;height:auto;cursor:zoom-in;transition:opacity .2s}
+  .shot img:hover{opacity:.88}
+  .lb{display:none;position:fixed;inset:0;z-index:9999;background:rgba(241,245,249,.97);
+    align-items:center;justify-content:center;padding:40px}
+  .lb.show{display:flex}
+  .lb img{max-width:100%;max-height:100%;object-fit:contain;border-radius:10px;
+    box-shadow:0 20px 60px rgba(16,24,40,.25);background:#fff}
+  .lb .close{position:absolute;top:22px;right:28px;width:40px;height:40px;border-radius:50%;
+    border:1px solid var(--line);background:#fff;color:var(--text);font-size:24px;
+    line-height:1;cursor:pointer;box-shadow:0 2px 8px rgba(16,24,40,.08)}
+  .lb .close:hover{background:var(--brand-soft);color:var(--brand)}
+  .lb .cap{position:absolute;bottom:22px;left:0;right:0;text-align:center;
+    font-size:13px;color:var(--muted)}
   .shot .cap{font-size:11px;color:var(--muted);padding:6px 10px;background:#fafafa;border-top:1px solid var(--line)}
   .note{margin-top:24px;background:#fff;border:1px dashed #cbd5e1;border-radius:12px;
     padding:16px 20px;font-size:13px;color:var(--muted)}
@@ -93,7 +105,7 @@
 </div></div>
 <div class="wrap">
   <div class="legend"><span><i class="dot s-pending"></i>⏳ 待部署</span><span><i class="dot s-deployed"></i>🚀 已部署 · 待验证</span><span><i class="dot s-verified"></i>✅ 已验证销项</span><span><i class="dot s-flowed"></i>↪️ 已流转到下一轮</span></div>
-  <section class="round latest"><div class="round-head"><h2>头像流转 · 第 2 轮</h2><span class="round-time">🕐 2026-12-09 13:21:39</span><span class="badge b-pending">⏳ 待部署</span><span class="spacer"></span><span class="count">1 个问题 · 0 已销项</span></div><div class="progress"><i style="width:0%"></i></div><div class="issues"><div class="issue"><div class="num">1</div><div class="issue-body"><div class="issue-title"><i class="state s-pending"></i>头像不显示（流转）</div><div class="issue-time"><span>🕐 创建 2026-12-09 13:21:39</span></div><div class="source">↪️ 由第 1 轮 1-2 流转（原方案：补齐 CDN 域名。）</div><p class="desc">仍 404，证书未下发。</p><div class="shot"><img src="docker-icon.png" alt="头像不显示（流转）"><div class="cap">配图：头像不显示（流转）</div></div><div class="sol"><b>方案：</b>部署 ingress 证书。</div></div></div></div></section><section class="round"><div class="round-head"><h2>登录与首页 · 第 1 轮</h2><span class="round-time">🕐 2026-12-09 13:21:35</span><span class="badge b-flowed">↪️ 含流转</span><span class="spacer"></span><span class="count">3 个问题 · 2 已销项</span></div><div class="progress"><i style="width:67%"></i></div><div class="issues"><div class="issue"><div class="num">1</div><div class="issue-body"><div class="issue-title"><i class="state s-verified"></i>登录后跳转失效<span class="badge b-verified">✅ 已验证销项</span></div><div class="issue-time"><span>🕐 创建 2026-12-09 13:21:35</span><span class="done">✅ 处理 2026-12-09 13:21:38</span></div><p class="desc">扫码登录后停留在登录页。</p><div class="sol"><b>方案：</b>先清旧 token。</div></div></div><div class="issue"><div class="num">2</div><div class="issue-body"><div class="issue-title"><i class="state s-flowed"></i>头像不显示<span class="badge b-flowed">↪️ 已流转到下一轮</span></div><div class="issue-time"><span>🕐 创建 2026-12-09 13:21:35</span><span class="done">✅ 处理 2026-12-09 13:21:39</span></div><p class="desc">头像 404。</p><div class="shot"><img src="docker-icon.png" alt="头像不显示"><div class="cap">配图：头像不显示</div></div><div class="sol"><b>方案：</b>补齐 CDN 域名。</div></div></div><div class="issue"><div class="num">3</div><div class="issue-body"><div class="issue-title"><i class="state s-verified"></i>退出登录报错<span class="badge b-verified">✅ 已验证销项</span></div><div class="issue-time"><span>🕐 创建 2026-12-09 13:21:35</span><span class="done">✅ 处理 2026-12-09 13:21:38</span></div><p class="desc">退出报 500。</p><div class="sol"><b>方案：</b>加空值兜底。</div></div></div></div></section>
+  <section class="round latest"><div class="round-head"><h2>头像流转 · 第 2 轮</h2><span class="round-time">🕐 2026-12-09 13:21:39</span><span class="badge b-pending">⏳ 待部署</span><span class="spacer"></span><span class="count">1 个问题 · 0 已销项</span></div><div class="progress"><i style="width:0%"></i></div><div class="issues"><div class="issue"><div class="num">1</div><div class="issue-body"><div class="issue-title"><i class="state s-pending"></i>头像不显示（流转）</div><div class="source">↪️ 由第 1 轮 1-2 流转（原方案：补齐 CDN 域名。）</div><p class="desc">仍 404，证书未下发。</p><div class="shot"><img src="docker-icon.png" alt="头像不显示（流转）" class="zoomable" data-cap="头像不显示（流转）"><div class="cap">配图：头像不显示（流转） · 点击放大</div></div><div class="sol"><b>方案：</b>部署 ingress 证书。</div></div></div></div></section><section class="round"><div class="round-head"><h2>登录与首页 · 第 1 轮</h2><span class="round-time">🕐 2026-12-09 13:21:35</span><span class="badge b-flowed">↪️ 含流转</span><span class="spacer"></span><span class="count">3 个问题 · 2 已销项</span></div><div class="progress"><i style="width:67%"></i></div><div class="issues"><div class="issue"><div class="num">1</div><div class="issue-body"><div class="issue-title"><i class="state s-verified"></i>登录后跳转失效<span class="badge b-verified">✅ 已验证销项</span></div><div class="issue-time"><span class="done">✅ 处理 2026-12-09 13:21:38</span></div><p class="desc">扫码登录后停留在登录页。</p><div class="sol"><b>方案：</b>先清旧 token。</div></div></div><div class="issue"><div class="num">2</div><div class="issue-body"><div class="issue-title"><i class="state s-flowed"></i>头像不显示<span class="badge b-flowed">↪️ 已流转到下一轮</span></div><div class="issue-time"><span class="done">✅ 处理 2026-12-09 13:21:39</span></div><p class="desc">头像 404。</p><div class="shot"><img src="docker-icon.png" alt="头像不显示" class="zoomable" data-cap="头像不显示"><div class="cap">配图：头像不显示 · 点击放大</div></div><div class="sol"><b>方案：</b>补齐 CDN 域名。</div></div></div><div class="issue"><div class="num">3</div><div class="issue-body"><div class="issue-title"><i class="state s-verified"></i>退出登录报错<span class="badge b-verified">✅ 已验证销项</span></div><div class="issue-time"><span class="done">✅ 处理 2026-12-09 13:21:38</span></div><p class="desc">点击退出报 500。</p><div class="sol"><b>方案：</b>撤销失效 session。</div></div></div></div></section>
   <div class="note">
     <b>使用说明</b>
     <ol>
@@ -107,5 +119,30 @@
   </div>
   <footer>由 dev-issue-tracker 技能生成 · 时间戳精确到秒 · 静态页面无卡顿</footer>
 </div>
+
+<div class="lb" id="lb" title="点击图片或按 ESC 关闭">
+  <button class="close" type="button" aria-label="关闭">&times;</button>
+  <img id="lb-img" src="" alt="放大图">
+  <div class="cap" id="lb-cap"></div>
+</div>
+<script>
+(function(){
+  var lb=document.getElementById('lb'),
+      img=document.getElementById('lb-img'),
+      cap=document.getElementById('lb-cap'),
+      close=lb.querySelector('.close');
+  function open(el){
+    img.src=el.src; cap.textContent='配图：'+(el.dataset.cap||el.alt||'');
+    lb.classList.add('show'); document.body.style.overflow='hidden';
+  }
+  function hide(){ lb.classList.remove('show'); img.src=''; document.body.style.overflow=''; }
+  document.addEventListener('click',function(e){
+    var t=e.target;
+    if(t.classList && t.classList.contains('zoomable')){ open(t); return; }
+    if(t===lb || t===close || (t.tagName==='IMG' && t.parentNode===lb)){ hide(); }
+  });
+  document.addEventListener('keydown',function(e){ if(e.key==='Escape' && lb.classList.contains('show')) hide(); });
+})();
+</script>
 </body>
 </html>

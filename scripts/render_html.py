@@ -83,7 +83,19 @@ CSS = """
   .sol b{color:var(--brand)}
   .shot{margin-top:12px;border:1px solid var(--line);border-radius:10px;
     overflow:hidden;background:#fff;max-width:420px}
-  .shot img{display:block;width:100%;height:auto}
+  .shot img{display:block;width:100%;height:auto;cursor:zoom-in;transition:opacity .2s}
+  .shot img:hover{opacity:.88}
+  .lb{display:none;position:fixed;inset:0;z-index:9999;background:rgba(241,245,249,.97);
+    align-items:center;justify-content:center;padding:40px}
+  .lb.show{display:flex}
+  .lb img{max-width:100%;max-height:100%;object-fit:contain;border-radius:10px;
+    box-shadow:0 20px 60px rgba(16,24,40,.25);background:#fff}
+  .lb .close{position:absolute;top:22px;right:28px;width:40px;height:40px;border-radius:50%;
+    border:1px solid var(--line);background:#fff;color:var(--text);font-size:24px;
+    line-height:1;cursor:pointer;box-shadow:0 2px 8px rgba(16,24,40,.08)}
+  .lb .close:hover{background:var(--brand-soft);color:var(--brand)}
+  .lb .cap{position:absolute;bottom:22px;left:0;right:0;text-align:center;
+    font-size:13px;color:var(--muted)}
   .shot .cap{font-size:11px;color:var(--muted);padding:6px 10px;background:#fafafa;border-top:1px solid var(--line)}
   .note{margin-top:24px;background:#fff;border:1px dashed #cbd5e1;border-radius:12px;
     padding:16px 20px;font-size:13px;color:var(--muted)}
@@ -91,6 +103,32 @@ CSS = """
   .note ol{margin:8px 0 0;padding-left:20px}
   footer{text-align:center;color:#9ca3af;font-size:12px;margin-top:30px;line-height:1.8}
 """
+
+LIGHTBOX = """
+<div class="lb" id="lb" title="点击图片或按 ESC 关闭">
+  <button class="close" type="button" aria-label="关闭">&times;</button>
+  <img id="lb-img" src="" alt="放大图">
+  <div class="cap" id="lb-cap"></div>
+</div>
+<script>
+(function(){
+  var lb=document.getElementById('lb'),
+      img=document.getElementById('lb-img'),
+      cap=document.getElementById('lb-cap'),
+      close=lb.querySelector('.close');
+  function open(el){
+    img.src=el.src; cap.textContent='配图：'+(el.dataset.cap||el.alt||'');
+    lb.classList.add('show'); document.body.style.overflow='hidden';
+  }
+  function hide(){ lb.classList.remove('show'); img.src=''; document.body.style.overflow=''; }
+  document.addEventListener('click',function(e){
+    var t=e.target;
+    if(t.classList && t.classList.contains('zoomable')){ open(t); return; }
+    if(t===lb || t===close || (t.tagName==='IMG' && t.parentNode===lb)){ hide(); }
+  });
+  document.addEventListener('keydown',function(e){ if(e.key==='Escape' && lb.classList.contains('show')) hide(); });
+})();
+</script>"""
 
 LABEL = {"pending": "⏳ 待部署", "deployed": "🚀 已部署 · 待验证",
          "verified": "✅ 已验证销项", "flowed": "↪️ 已流转到下一轮"}
@@ -156,8 +194,9 @@ def render(data):
             shot = ""
             if it.get("image"):
                 shot = (f'<div class="shot"><img src="{escape(it["image"], quote=True)}" '
-                        f'alt="{escape(it["title"], quote=True)}">'
-                        f'<div class="cap">配图：{escape(it["title"])}</div></div>')
+                        f'alt="{escape(it["title"], quote=True)}" class="zoomable" '
+                        f'data-cap="{escape(it["title"], quote=True)}">'
+                        f'<div class="cap">配图：{escape(it["title"])} · 点击放大</div></div>')
             source = ""
             if it.get("source"):
                 source = f'<div class="source">↪️ {escape(it["source"])}</div>'
@@ -213,5 +252,6 @@ def render(data):
   </div>
   <footer>由 dev-issue-tracker 技能生成 · 时间戳精确到秒 · 静态页面无卡顿</footer>
 </div>
+{LIGHTBOX}
 </body>
 </html>"""
