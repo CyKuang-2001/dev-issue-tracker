@@ -8,6 +8,7 @@
 
 - **不擅自部署**：没有你的明确指令，绝不执行部署命令。
 - **批量验证**：一轮可记录多个问题；部署后你逐项确认，通过的销项、未通过的流转到下一轮。
+- **反馈即进入下一轮**：本轮所有问题都有反馈后，用 `next` 一步完成销项/流转并开启新轮次；未解决的问题与开发中新发现的问题一起作为新一轮循环，全修复也会建空轮次承接。
 - **流转留痕**：未修复的问题标记 `flowed`（已流转到下一轮），并作为新轮次置顶记录，带来源标注与新方案，不覆盖旧记录。
 - **秒级时间**：每个轮次和每个问题都带创建/处理时间，精确到秒；HTML 按轮次时间由近及远排列。
 - **HTML 交付**：`DEV_ISSUES.html` 作为展示页，含统计卡片、状态徽章、进度条、配图与逐条时间；配图支持点击放大、滚轮缩放、拖动平移、双击复位；Markdown 是机器管理真源。
@@ -83,9 +84,13 @@ python3 "$TRACKER" add "$PROJECT" --title "登录问题" --issues '[{"title":"�
 python3 "$TRACKER" deploy "$PROJECT" --round 1
 python3 "$TRACKER" html "$PROJECT" --project "我的项目"
 
-# 验证通过 → 销项（--issues 为逗号分隔的问题序号，如 1,3）；未通过 → 流转到下一轮（带新方案）
-python3 "$TRACKER" resolve "$PROJECT" --round 1 --issues 1
-python3 "$TRACKER" flow "$PROJECT" --round 1 --issues 2 --new-issues '[{"title":"头像不显示","desc":"仍 404","solution":"部署 ingress 证书"}]' --title "头像修复"
+# 验证反馈后 → 一步进入下一轮：已修复的销项，未修复的带新方案流转，新发现的问题一起并入
+# --resolved = 已修复序号；--issues = 未修复序号；二者需覆盖本轮全部问题
+python3 "$TRACKER" next "$PROJECT" --round 1 --resolved 1 --issues 2 \
+  --new-issues '[{"title":"头像不显示","desc":"仍 404","solution":"部署 ingress 证书"}]' \
+  --append-issues '[{"title":"新问题","desc":"开发中发现","solution":"新方案"}]' \
+  --title "第二轮"
+python3 "$TRACKER" html "$PROJECT" --project "我的项目"
 ```
 
 ## 存档配置

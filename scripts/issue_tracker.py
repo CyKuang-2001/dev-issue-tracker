@@ -12,9 +12,10 @@
   add       追加一轮问题记录（新轮次置顶）；--round 存在时追加到该轮
   list      以 JSON 输出所有轮次与问题状态（供 Agent 解析）
   deploy    将指定轮次标记为已部署、待验证
-  resolve   将指定问题标记为已验证修复（销项）
-  flow      流转：原问题标记 flowed，并在新轮次记录（原子操作）
-  rework    rework 兼容别名（仅标记 flowed，不生成新轮次）
+  next      进入下一轮（主命令）：本轮所有问题都有反馈后，一步完成销项/流转 + 开启新轮次
+  resolve   next 的兼容旧命令：仅将指定问题标记为已验证（销项）
+  flow      next 的兼容旧命令：流转单个问题并生成新轮次
+  rework    next 的兼容旧命令：仅标记 flowed，不生成新轮次
   image     将配图复制到项目 assets/dev-issues/ 并返回相对路径
   html      由 MD 生成 DEV_ISSUES.html 展示页（配图、状态、秒级时间）
 
@@ -343,6 +344,13 @@ def cmd_add(args):
         target = next((b for rid, b in blocks if rid == args.round), None)
         if target is None:
             raise ValueError(f"找不到第 {args.round} 轮，无法追加")
+    else:
+        # 未指定 --round 时，自动追加到最新的 pending 轮次（阶段 B 的开发记录），
+        # 没有 pending 轮次才新建。这样 next 开启的新轮次能直接承接开发中新问题。
+        pending = [rid for rid, b in blocks if block_status(b) == "pending"]
+        if pending:
+            args.round = pending[0]
+            target = next((b for rid, b in blocks if rid == args.round), None)
 
     if target is not None:
         updated = append_to_block(target, args.round, issues, ts)
@@ -459,6 +467,39 @@ def cmd_resolve(args):
                       "ids": ids, "time": ts}, ensure_ascii=False))
 
 
+def extract_issue_from_block(block, iid):
+    """从轮次块中抽取指定问题的 title/desc/image/旧方案，供 flow/next 复用。"""
+    target = None
+    for mm in ISSUE_RE.finditer(block):
+        if mm.group(1) == iid:
+            target = mm
+            break
+    if target is None:
+        return {"title": iid, "desc": "", "image": "", "source": "",
+                "old_solution": ""}
+    after = block[target.end():]
+    stop = ISSUE_RE.search(after)
+    if stop:
+        after = after[:stop.start()]
+    lines = [ln.strip() for ln in after.splitlines()
+             if ln.strip() and ln.strip() != "---"]
+    title_txt, desc, img, old_sol = "", "", "", ""
+    for ln in lines:
+        if ln.startswith("- 方案：") or ln.startswith("- 方案（已失效）："):
+            old_sol = ln.split("：", 1)[1].strip()
+        elif ln.startswith("- 来源："):
+            pass
+        elif ln.startswith("- 配图："):
+            mm = re.search(r"\(([^)]+)\)", ln)
+            img = mm.group(1).strip() if mm else ""
+        elif not title_txt and "**" in ln:
+            mm = re.search(r"\*\*(.+?)\*\*", ln)
+            title_txt = mm.group(1).strip() if mm else iid
+            desc = ln.split("**", 2)[-1].lstrip(" —-").strip()
+    return {"title": title_txt or iid, "desc": desc, "image": img,
+            "old_solution": old_sol}
+
+
 def cmd_flow(args):
     """流转：把原轮次的未修复问题标记 flowed，并在新轮次记录该问题（带来源与新方案）。
 
@@ -490,39 +531,7 @@ def cmd_flow(args):
         if iid not in old_issues:
             raise ValueError(f"第 {args.round} 轮中找不到问题 {iid}（现有：{list(old_issues)}）")
 
-    # 抽取每个原问题的 title/desc/image
-    def extract_issue(block, iid):
-        m = ISSUE_RE.search(block, 0)
-        target = None
-        for mm in ISSUE_RE.finditer(block):
-            if mm.group(1) == iid:
-                target = mm
-                break
-        if target is None:
-            return {"title": iid, "desc": "", "image": "", "source": ""}
-        after = block[target.end():]
-        stop = ISSUE_RE.search(after)
-        if stop:
-            after = after[:stop.start()]
-        lines = [ln.strip() for ln in after.splitlines()
-                 if ln.strip() and ln.strip() != "---"]
-        title_txt, desc, img, old_sol = "", "", "", ""
-        for ln in lines:
-            if ln.startswith("- 方案：") or ln.startswith("- 方案（已失效）："):
-                old_sol = ln.split("：", 1)[1].strip()
-            elif ln.startswith("- 来源："):
-                pass
-            elif ln.startswith("- 配图："):
-                mm = re.search(r"\(([^)]+)\)", ln)
-                img = mm.group(1).strip() if mm else ""
-            elif not title_txt and "**" in ln:
-                mm = re.search(r"\*\*(.+?)\*\*", ln)
-                title_txt = mm.group(1).strip() if mm else iid
-                desc = ln.split("**", 2)[-1].lstrip(" —-").strip()
-        return {"title": title_txt or iid, "desc": desc, "image": img,
-                "old_solution": old_sol}
-
-    originals = {iid: extract_issue(src, iid) for iid in ids}
+    originals = {iid: extract_issue_from_block(src, iid) for iid in ids}
 
     # 2) 新轮次内容
     new_items = []
@@ -530,18 +539,20 @@ def cmd_flow(args):
         new_items = json.loads(args.new_issues)
         if not isinstance(new_items, list) or len(new_items) != len(ids):
             raise ValueError("new-issues 必须是与 issues 等长的 JSON 数组")
+    if not new_items:
+        new_items = [{} for _ in ids]
     for iid in ids:
         o = originals[iid]
         source = f"由第 {args.round} 轮 {iid} 流转（原方案：{o['old_solution'] or '无'}）"
-        if new_items:
-            item = new_items[ids.index(iid)]
-            item.setdefault("source", source)
-        else:
-            item = {"title": o["title"], "desc": o["desc"],
-                    "solution": "（待补充新方案）", "source": source}
-            if o["image"]:
-                item["image"] = o["image"]
-        new_items[ids.index(iid)] = item
+        idx = ids.index(iid)
+        item = new_items[idx]
+        item.setdefault("title", o["title"])
+        item.setdefault("desc", o["desc"])
+        item.setdefault("solution", "（待补充新方案）")
+        item.setdefault("source", source)
+        if o["image"]:
+            item.setdefault("image", o["image"])
+        new_items[idx] = item
 
     # 3) 原问题标记 flowed（写入处理时间）
     ts = now_str()
@@ -566,6 +577,144 @@ def cmd_flow(args):
     print(json.dumps(
         {"ok": True, "from_round": args.round, "new_round": rid,
          "flowed": count, "ids": ids, "time": ts,
+         "archived": archived, "keep": keep},
+        ensure_ascii=False,
+    ))
+
+
+def cmd_next(args):
+    """进入下一轮（原子）：当前轮所有问题都有反馈后开启新一轮。
+
+    反馈通过 --resolved（已修复序号）与 --issues（未修复、需流转的序号）给出，
+    二者合起来必须覆盖当前轮全部问题，才算"都有反馈"，否则拒绝。
+    之前已用 resolve/flow 单独处理的问题（verified/flowed）视为已有反馈，
+    直接沿用其状态归类；其余 pending/deployed 问题必须由本次 --resolved/--issues 覆盖。
+
+    --issues：未修复问题序号（逗号分隔），这些问题会流转进新轮次。
+    --new-issues：与流转问题一一对应的 JSON 数组（含新方案 title/desc/solution/image）。
+    --resolved：本次判定为已修复的序号（逗号分隔），执行销项，不进新轮次。
+    --append-issues：新轮次中同时登记的新发现问题 JSON 数组，与流转问题一起循环。
+    --round：当前轮次；省略则自动选最新的 deployed/flowed 轮次。
+
+    即使没有未修复问题，也会创建空的新轮次承接后续新问题。
+    """
+    project_dir = os.path.abspath(args.project_dir)
+    state_root = resolve_state_root(project_dir, args.scope)
+    content = read_doc(state_root)
+    header, blocks = split_blocks(content)
+
+    # 1) 选定当前轮
+    rid = args.round
+    if rid is None:
+        candidates = [rid for rid, b in blocks
+                      if block_status(b) in ("deployed", "flowed")]
+        if not candidates:
+            raise ValueError("没有可进入下一轮的轮次（需先部署，且当前轮为待验证状态）")
+        rid = candidates[0]
+    src = next((b for r, b in blocks if r == rid), None)
+    if src is None:
+        raise ValueError(f"找不到第 {rid} 轮")
+
+    issues = block_issues(src)
+    if not issues:
+        raise ValueError(f"第 {rid} 轮没有任何问题，无法进入下一轮")
+    status_by_id = {iid: st for iid, st, t, d in issues}
+    all_ids = list(status_by_id.keys())
+
+    def parse_seqs(raw):
+        if raw is None:
+            return None
+        return [f"{rid}-{n.strip()}" for n in raw.split(",") if n.strip()]
+
+    flow_ids = parse_seqs(args.issues)        # 未修复，要流转
+    resolved_ids = parse_seqs(args.resolved)  # 已修复，销项
+
+    # 2) 归类：只要用户给了任一侧反馈列表，就严格按列表校验覆盖；
+    #    两侧都省略时，沿用已处理状态，其余 pending/deployed 视为已修复。
+    explicit = args.issues is not None or args.resolved is not None
+    if not explicit:
+        flow_ids = [iid for iid in all_ids
+                    if status_by_id[iid] in ("flowed", "rework")]
+        resolved_ids = [iid for iid in all_ids
+                        if status_by_id[iid] not in ("flowed", "rework")]
+    else:
+        flow_ids = flow_ids or []
+        resolved_ids = resolved_ids or []
+
+    # 去重并校验归属
+    flow_ids = list(dict.fromkeys(i for i in flow_ids if i in all_ids))
+    resolved_ids = list(dict.fromkeys(i for i in resolved_ids if i in all_ids))
+    overlap = set(flow_ids) & set(resolved_ids)
+    if overlap:
+        raise ValueError(f"问题不可同时标记已修复与未修复：{sorted(overlap)}")
+    covered = set(flow_ids) | set(resolved_ids)
+    missing = [i for i in all_ids if i not in covered]
+    if missing:
+        raise ValueError(
+            f"第 {rid} 轮还有问题未反馈：{missing}。"
+            "请用 --resolved 给出已修复序号、--issues 给出未修复序号，二者需覆盖全部问题。"
+        )
+
+    # 3) 新轮次条目：流转问题（带来源与新方案）+ 新发现的问题
+    originals = {iid: extract_issue_from_block(src, iid) for iid in flow_ids}
+    new_items = []
+    if args.new_issues:
+        parsed = json.loads(args.new_issues)
+        if not isinstance(parsed, list) or len(parsed) != len(flow_ids):
+            raise ValueError("new-issues 必须是与流转问题等长的 JSON 数组")
+        new_items = list(parsed)
+    if not new_items:
+        new_items = [{} for _ in flow_ids]
+    elif len(new_items) < len(flow_ids):
+        new_items += [{} for _ in range(len(flow_ids) - len(new_items))]
+    for iid in flow_ids:
+        o = originals[iid]
+        source = f"由第 {rid} 轮 {iid} 流转（原方案：{o['old_solution'] or '无'}）"
+        idx = flow_ids.index(iid)
+        item = new_items[idx]
+        item.setdefault("title", o["title"])
+        item.setdefault("desc", o["desc"])
+        item.setdefault("solution", "（待补充新方案）")
+        item.setdefault("source", source)
+        if o["image"]:
+            item.setdefault("image", o["image"])
+        new_items[idx] = item
+
+    if args.append_issues:
+        extra = json.loads(args.append_issues)
+        if not isinstance(extra, list):
+            raise ValueError("append-issues 必须是 JSON 数组")
+        for item in extra:
+            item.setdefault("source", f"第 {rid} 轮后新发现")
+        new_items.extend(extra)
+
+    ts = now_str()
+    # 4) 销项已修复问题；流转问题标记 flowed（写入处理时间）
+    if resolved_ids:
+        content, _ = _set_issue_status(content, resolved_ids, "verified", done_ts=ts)
+    if flow_ids:
+        content, _ = _set_issue_status(content, flow_ids, "flowed", done_ts=ts)
+    header, blocks = split_blocks(content)
+
+    # 5) 创建新轮次置顶；没有流转/新问题也建空轮次承接后续
+    new_rid = next_round_id(blocks)
+    title = args.title or f"第 {rid} 轮反馈后新一轮"
+    new_text = render_new_block(new_rid, title, ts)
+    if new_items:
+        new_text = append_to_block(new_text, new_rid, new_items, ts)
+    blocks = [(new_rid, new_text)] + blocks
+
+    # 6) 重算状态 + 存档 + 写回
+    content = assemble(header, blocks)
+    content = _refresh_block_statuses(content)
+    header, blocks = split_blocks(content)
+    keep = load_keep(state_root)
+    blocks, archived = archive_old_rounds(state_root, blocks, keep)
+    write_doc(state_root, assemble(header, blocks))
+    print(json.dumps(
+        {"ok": True, "from_round": rid, "new_round": new_rid,
+         "resolved": len(resolved_ids), "flowed": len(flow_ids),
+         "new_issues": len(new_items), "time": ts,
          "archived": archived, "keep": keep},
         ensure_ascii=False,
     ))
@@ -651,6 +800,20 @@ def main():
                    help="JSON 数组，与 issues 一一对应，含 title/desc/solution/image")
     p.add_argument("--title", default=None, help="新轮次标题")
     add_scope(p); p.set_defaults(func=cmd_flow)
+    p = sub.add_parser("next")
+    p.add_argument("project_dir")
+    p.add_argument("--round", type=int, default=None,
+                   help="当前轮次；省略则自动选最新的已部署/含流转轮次")
+    p.add_argument("--resolved", default=None,
+                   help="本次判定为已修复的问题序号（逗号分隔）；省略则把当前轮 pending/deployed 问题视为已修复")
+    p.add_argument("--issues", default=None,
+                   help="要流转进下一轮的未修复问题序号（逗号分隔）；省略则自动取所有 flowed/rework 问题")
+    p.add_argument("--new-issues", default=None,
+                   help="与流转问题一一对应的 JSON 数组（含新方案）")
+    p.add_argument("--append-issues", default=None,
+                   help="新轮次中同时登记的新发现问题的 JSON 数组")
+    p.add_argument("--title", default=None, help="新轮次标题")
+    add_scope(p); p.set_defaults(func=cmd_next)
     p = sub.add_parser("rework")
     p.add_argument("project_dir"); p.add_argument("--round", type=int, required=True)
     p.add_argument("--issues", required=True, help="逗号分隔的问题序号")
