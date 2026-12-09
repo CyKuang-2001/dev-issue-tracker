@@ -27,7 +27,7 @@ agent_created: true
 1. **默认不部署**：用户未明确给出部署指令前，只修改代码、只记录问题，绝不执行任何部署命令。
 2. **状态由用户确认**：Agent 不得自行宣称 bug 已修复。只有用户明确反馈"已修复/验证通过"，才可销项。
 3. **流转留痕**：未修复的问题不覆盖旧记录——原问题标记 `flowed`（已流转到下一轮），并作为**新轮次**置顶记录（带来源与新方案）。
-4. **文档单一**：每个项目根目录固定一份 `DEV_ISSUES.md`。
+4. **文档单一、物理隔离**：每个项目根目录下用 `.dev-issues/<作用域>/` 存放状态（文档、HTML、归档、配图、配置全在内）。`project_dir` 隔离项目，作用域（默认当前会话 ID）隔离会话，互不串记录。详见"对话间隔离"。
 5. **简洁明了**：每个问题一段话描述现象 + 原因，多问题拆分，配图附在对应问题下。
 6. **HTML 交付**：用户查看的是生成的 `DEV_ISSUES.html`（排版清晰、状态可视化、秒级时间、配图点击放大），MD 是机器管理真源。每次记录/部署/销项后都要重新生成 HTML。
 7. **时间精确到秒（轮次 + 每个问题）**：轮次锚点带 `time:`；每个问题锚点带 `time:`（创建）和 `done:`（销项/流转处理时间）。HTML 按轮次时间从近到远排列，并逐条显示每个问题的创建/处理时间。
@@ -41,11 +41,29 @@ agent_created: true
 /home/Lenovo/.workbuddy/skills/dev-issue-tracker/scripts/issue_tracker.py
 ```
 
-用 `python3 $TRACKER <子命令> <项目目录> [参数]` 调用。所有命令都输出 JSON（`ok` 表示成功）。
+用 `python3 $TRACKER <子命令> <项目目录> [--scope <作用域>] [参数]` 调用。所有命令都输出 JSON（`ok` 表示成功）。
+
+## 对话间隔离（避免串记录）
+
+所有状态文件不再直接放在项目根，而是统一放到物理隔离目录：
+
+```
+<项目根>/.dev-issues/<作用域>/
+  ├── DEV_ISSUES.md        记录真源
+  ├── DEV_ISSUES.html      展示页
+  ├── archive/DEV_ISSUES_ARCHIVE.md
+  ├── assets/dev-issues/   配图
+  └── .dev-issues.json     存档配置（可选）
+```
+
+- **项目隔离**：靠 `project_dir` 参数，不同项目的目录天然不同。
+- **会话隔离**：靠 `--scope` 作用域。**默认取当前会话 ID**（环境变量 `CODEBUDDY_SESSION_ID` 等），同一会话内稳定、不同会话不同，因此不同对话不会串记录。也可显式传 `--scope myfeature` 手动分组。
+- 每个 `init`/`add`/`html` 的 JSON 输出都带 `scope` 与 `state_root`，便于核对当前操作落在哪个隔离目录。
+- 迁移：旧版直接放在项目根的 `DEV_ISSUES.md` 不再被读取；如需沿用，可手动把旧文件复制到 `.dev-issues/<对应作用域>/DEV_ISSUES.md`。
 
 | 子命令 | 用途 | 关键参数 |
 |--------|------|----------|
-| `init` | 初始化 `DEV_ISSUES.md`（已存在则不动） | — |
+| `init` | 初始化隔离目录内的 `DEV_ISSUES.md`（已存在则不动） | — |
 | `add` | 追加一轮问题记录（新轮次置顶） | `--issues '<JSON数组>'`，可选 `--title`、`--round` |
 | `list` | 列出轮次与问题状态（JSON） | — |
 | `deploy` | 部署前将指定轮次标记为 deployed | `--round N` |
@@ -54,6 +72,8 @@ agent_created: true
 | `rework` | 兼容别名：仅标记 flowed，不生成新轮次 | `--round N --issues '2'` |
 | `image` | 保存配图并返回相对路径 | `--source <原图路径>`，可选 `--name` |
 | `html` | 由 MD 生成 `DEV_ISSUES.html` 展示页 | 可选 `--project <项目名>` |
+
+**所有子命令都接受可选 `--scope <作用域>`**：默认当前会话 ID，用于会话间物理隔离；多个会话/多个功能分支可各用各的作用域，绝不串记录。
 
 `html` 命令在每次 `add`/`deploy`/`resolve`/`flow` 之后都要执行，确保展示页与状态同步。生成后用 present_files 打开给用户看。
 
@@ -73,8 +93,8 @@ agent_created: true
 ### 阶段 A：首次使用（初始化）
 
 1. 确认当前项目根目录（默认是工作区，若用户指定其他目录以其为准）。
-2. 执行 `python3 $TRACKER init <项目目录>`。
-3. 存档轮次默认 20。若用户希望调整，在项目根目录写 `.dev-issues.json`，内容如 `{"keep": 30}`。
+2. 执行 `python3 $TRACKER init <项目目录>`（默认按当前会话 ID 建隔离目录）。
+3. 存档轮次默认 20。若用户希望调整，在隔离目录 `<项目根>/.dev-issues/<scope>/` 下写 `.dev-issues.json`，内容如 `{"keep": 30}`。
 4. 若项目尚无可识别的部署方式，可记在心里，等部署阶段再查找。
 
 ### 阶段 B：开发/修 bug（高频，默认不部署）

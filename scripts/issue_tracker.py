@@ -44,6 +44,33 @@ ARCHIVE_NAME = os.path.join("archive", "DEV_ISSUES_ARCHIVE.md")
 CONFIG_NAME = ".dev-issues.json"
 IMAGE_DIR = os.path.join("assets", "dev-issues")
 DEFAULT_KEEP = 20
+STATE_DIR = ".dev-issues"          # 所有状态文件所在的隔离根目录
+DEFAULT_SCOPE = "default"          # 无会话 ID 时的兜底作用域
+
+
+def current_session_id():
+    """读取当前 WorkBuddy 会话 ID；同一会话内稳定，不同会话不同。"""
+    for key in ("CODEBUDDY_SESSION_ID", "CLAUDE_SESSION_ID", "WORKBUDDY_SESSION_ID"):
+        val = os.environ.get(key, "").strip()
+        if val:
+            return val
+    return ""
+
+
+def safe_scope(scope):
+    """清洗作用域名，避免路径穿越；空则用 default。"""
+    s = re.sub(r"[^A-Za-z0-9_-]", "_", (scope or "").strip())[:64]
+    return s or DEFAULT_SCOPE
+
+
+def resolve_state_root(project_dir, scope=None):
+    """把项目根映射为物理隔离的状态目录：项目根/.dev-issues/<scope>/。
+
+    项目间靠 project_dir 隔离，会话间靠 scope（默认当前会话 ID）隔离。
+    所有文档、HTML、归档、配图、配置都落在该目录下，互不干扰。
+    """
+    scope = safe_scope(scope if scope is not None else current_session_id())
+    return os.path.join(os.path.abspath(project_dir), STATE_DIR, scope)
 
 # 轮次标题行（块起点）
 TITLE_RE = re.compile(r"^## (.+?) · 第 (\d+) 轮\s*$", re.MULTILINE)
@@ -72,12 +99,12 @@ def now_str():
     return datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
 
-def doc_path(project_dir):
-    return os.path.join(project_dir, DOC_NAME)
+def doc_path(state_root):
+    return os.path.join(state_root, DOC_NAME)
 
 
-def load_keep(project_dir):
-    cfg = os.path.join(project_dir, CONFIG_NAME)
+def load_keep(state_root):
+    cfg = os.path.join(state_root, CONFIG_NAME)
     if os.path.exists(cfg):
         try:
             with open(cfg, "r", encoding="utf-8") as f:
@@ -87,16 +114,18 @@ def load_keep(project_dir):
     return DEFAULT_KEEP
 
 
-def read_doc(project_dir):
-    path = doc_path(project_dir)
+def read_doc(state_root):
+    path = doc_path(state_root)
     if not os.path.exists(path):
         raise FileNotFoundError(f"文档不存在：{path}，请先执行 init")
     with open(path, "r", encoding="utf-8") as f:
         return f.read()
 
 
-def write_doc(project_dir, content):
-    with open(doc_path(project_dir), "w", encoding="utf-8") as f:
+def write_doc(state_root, content):
+    path = doc_path(state_root)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
         f.write(content)
 
 
@@ -186,12 +215,12 @@ def assemble(header, blocks):
     return header + "\n".join(b for _, b in blocks)
 
 
-def archive_old_rounds(project_dir, blocks, keep):
+def archive_old_rounds(state_root, blocks, keep):
     """把超出 keep 的最旧轮次写入 archive，返回 (保留块, 归档数量)。"""
     if len(blocks) <= keep:
         return blocks, 0
     keep_blocks, old_blocks = blocks[:keep], blocks[keep:]
-    archive_path = os.path.join(project_dir, ARCHIVE_NAME)
+    archive_path = os.path.join(state_root, ARCHIVE_NAME)
     os.makedirs(os.path.dirname(archive_path), exist_ok=True)
     existing = ""
     if os.path.exists(archive_path):
@@ -202,7 +231,7 @@ def archive_old_rounds(project_dir, blocks, keep):
                 "> 由 dev-issue-tracker 自动归档。主文档 DEV_ISSUES.md "
                 f"仅保留最近 {keep} 轮，以下为更早的历史记录。\n\n")
         existing = head
-    prev = archived_count(project_dir)
+    prev = archived_count(state_root)
     total = prev + len(old_blocks)
     content = re.sub(r"<!--\s*archived-rounds:\d+\s*-->", "", existing)
     content = (f"<!-- archived-rounds:{total} -->\n" + content +
@@ -212,9 +241,9 @@ def archive_old_rounds(project_dir, blocks, keep):
     return keep_blocks, len(old_blocks)
 
 
-def archived_count(project_dir):
+def archived_count(state_root):
     """读取归档计数锚点，避免解析归档文件标题造成误计。"""
-    path = os.path.join(project_dir, ARCHIVE_NAME)
+    path = os.path.join(state_root, ARCHIVE_NAME)
     if not os.path.exists(path):
         return 0
     with open(path, "r", encoding="utf-8") as f:
@@ -223,9 +252,9 @@ def archived_count(project_dir):
     return int(m.group(1)) if m else 0
 
 
-def parse_rounds(project_dir):
+def parse_rounds(state_root):
     """解析 MD 为 HTML 渲染所需的数据结构。"""
-    _, blocks = split_blocks(read_doc(project_dir))
+    _, blocks = split_blocks(read_doc(state_root))
     rounds = []
     for rid, b in blocks:
         m = TITLE_RE.match(b)
@@ -279,18 +308,22 @@ def parse_rounds(project_dir):
 
 def cmd_init(args):
     project_dir = os.path.abspath(args.project_dir)
-    os.makedirs(project_dir, exist_ok=True)
-    path = doc_path(project_dir)
+    state_root = resolve_state_root(project_dir, args.scope)
+    os.makedirs(state_root, exist_ok=True)
+    path = doc_path(state_root)
     created = not os.path.exists(path)
     if created:
-        keep = load_keep(project_dir)
-        write_doc(project_dir, HEADER.format(keep=keep))
-    print(json.dumps({"ok": True, "path": path, "created": created}, ensure_ascii=False))
+        keep = load_keep(state_root)
+        write_doc(state_root, HEADER.format(keep=keep))
+    scope = safe_scope(args.scope if args.scope is not None else current_session_id())
+    print(json.dumps({"ok": True, "path": path, "created": created,
+                      "project": project_dir, "scope": scope,
+                      "state_root": state_root}, ensure_ascii=False))
 
 
 def cmd_add(args):
-    project_dir = os.path.abspath(args.project_dir)
-    content = read_doc(project_dir)
+    state_root = resolve_state_root(os.path.abspath(args.project_dir), args.scope)
+    content = read_doc(state_root)
     header, blocks = split_blocks(content)
     issues = json.loads(args.issues)
     if not isinstance(issues, list) or not issues:
@@ -314,11 +347,11 @@ def cmd_add(args):
         blocks = [(rid, new_text)] + blocks
         mode = "new"
 
-    keep = load_keep(project_dir)
+    keep = load_keep(state_root)
     header = re.sub(r"仅保留最近 \d+ 轮", f"仅保留最近 {keep} 轮", header)
 
-    blocks, archived = archive_old_rounds(project_dir, blocks, keep)
-    write_doc(project_dir, assemble(header, blocks))
+    blocks, archived = archive_old_rounds(state_root, blocks, keep)
+    write_doc(state_root, assemble(header, blocks))
     print(json.dumps(
         {"ok": True, "round": rid, "title": args.title, "added": len(issues),
          "mode": mode, "time": ts, "archived": archived, "keep": keep},
@@ -327,8 +360,8 @@ def cmd_add(args):
 
 
 def cmd_list(args):
-    project_dir = os.path.abspath(args.project_dir)
-    _, blocks = split_blocks(read_doc(project_dir))
+    state_root = resolve_state_root(os.path.abspath(args.project_dir), args.scope)
+    _, blocks = split_blocks(read_doc(state_root))
     result = [
         {"round": rid, "status": block_status(b), "time": block_time(b),
          "issues": [{"id": iid, "status": st, "time": t, "done": d}
@@ -384,8 +417,8 @@ def _refresh_block_statuses(content):
 
 
 def cmd_deploy(args):
-    project_dir = os.path.abspath(args.project_dir)
-    content = read_doc(project_dir)
+    state_root = resolve_state_root(os.path.abspath(args.project_dir), args.scope)
+    content = read_doc(state_root)
     _, blocks = split_blocks(content)
     match = next((b for rid, b in blocks if rid == args.round), None)
     if match is None:
@@ -399,21 +432,21 @@ def cmd_deploy(args):
                   (f" time:{m.group(1).strip()}" if m.group(1) else "") + " -->",
         content, count=1,
     )
-    write_doc(project_dir, content)
+    write_doc(state_root, content)
     print(json.dumps({"ok": True, "round": args.round, "issues_marked": count,
                       "time": ts}, ensure_ascii=False))
 
 
 def cmd_resolve(args):
-    project_dir = os.path.abspath(args.project_dir)
-    content = read_doc(project_dir)
+    state_root = resolve_state_root(os.path.abspath(args.project_dir), args.scope)
+    content = read_doc(state_root)
     ids = [f"{args.round}-{n.strip()}" for n in args.issues.split(",") if n.strip()]
     ts = now_str()
     content, count = _set_issue_status(content, ids, "verified", done_ts=ts)
     if count == 0:
         raise ValueError(f"没有可销项的问题（检查轮次与编号）：{ids}")
     content = _refresh_block_statuses(content)
-    write_doc(project_dir, content)
+    write_doc(state_root, content)
     print(json.dumps({"ok": True, "round": args.round, "resolved": count,
                       "ids": ids, "time": ts}, ensure_ascii=False))
 
@@ -426,7 +459,8 @@ def cmd_flow(args):
       省略时自动从上一个轮次复制问题的 title/desc/image，只留占位方案由 Agent 补充。
     """
     project_dir = os.path.abspath(args.project_dir)
-    content = read_doc(project_dir)
+    state_root = resolve_state_root(project_dir, args.scope)
+    content = read_doc(state_root)
     header, blocks = split_blocks(content)
     seqs_arg = [n.strip() for n in args.issues.split(",") if n.strip()]
     ids = [f"{args.round}-{n}" for n in seqs_arg]
@@ -518,9 +552,9 @@ def cmd_flow(args):
     content = assemble(header, blocks)
     content = _refresh_block_statuses(content)
     header, blocks = split_blocks(content)
-    keep = load_keep(project_dir)
-    blocks, archived = archive_old_rounds(project_dir, blocks, keep)
-    write_doc(project_dir, assemble(header, blocks))
+    keep = load_keep(state_root)
+    blocks, archived = archive_old_rounds(state_root, blocks, keep)
+    write_doc(state_root, assemble(header, blocks))
     print(json.dumps(
         {"ok": True, "from_round": args.round, "new_round": rid,
          "flowed": count, "ids": ids, "time": ts,
@@ -531,25 +565,25 @@ def cmd_flow(args):
 
 def cmd_rework(args):
     """兼容别名：仅把原问题标记为 flowed，不生成新轮次。"""
-    project_dir = os.path.abspath(args.project_dir)
-    content = read_doc(project_dir)
+    state_root = resolve_state_root(os.path.abspath(args.project_dir), args.scope)
+    content = read_doc(state_root)
     ids = [f"{args.round}-{n.strip()}" for n in args.issues.split(",") if n.strip()]
     ts = now_str()
     content, count = _set_issue_status(content, ids, "flowed", done_ts=ts)
     if count == 0:
         raise ValueError(f"没有可标记流转的问题：{ids}")
     content = _refresh_block_statuses(content)
-    write_doc(project_dir, content)
+    write_doc(state_root, content)
     print(json.dumps({"ok": True, "round": args.round, "flowed": count,
                       "ids": ids, "time": ts}, ensure_ascii=False))
 
 
 def cmd_image(args):
-    project_dir = os.path.abspath(args.project_dir)
+    state_root = resolve_state_root(os.path.abspath(args.project_dir), args.scope)
     src = os.path.abspath(args.source)
     if not os.path.exists(src):
         raise FileNotFoundError(f"图片不存在：{src}")
-    dest_dir = os.path.join(project_dir, IMAGE_DIR)
+    dest_dir = os.path.join(state_root, IMAGE_DIR)
     os.makedirs(dest_dir, exist_ok=True)
     name = args.name or datetime.now().strftime("%Y%m%d-%H%M%S") + os.path.splitext(src)[1]
     dest = os.path.join(dest_dir, name)
@@ -560,41 +594,47 @@ def cmd_image(args):
 
 def cmd_html(args):
     project_dir = os.path.abspath(args.project_dir)
-    keep = load_keep(project_dir)
-    rounds = parse_rounds(project_dir)
+    state_root = resolve_state_root(project_dir, args.scope)
+    keep = load_keep(state_root)
+    rounds = parse_rounds(state_root)
+    scope = safe_scope(args.scope if args.scope is not None else current_session_id())
     data = {
-        "project": args.project or os.path.basename(project_dir),
+        "project": args.project or os.path.basename(project_dir) + f" [{scope}]",
         "rounds": rounds, "keep": keep,
-        "archived": archived_count(project_dir), "generated_at": now_str(),
+        "archived": archived_count(state_root), "generated_at": now_str(),
     }
     html = render_html.render(data)
-    path = os.path.join(project_dir, HTML_NAME)
+    path = os.path.join(state_root, HTML_NAME)
     with open(path, "w", encoding="utf-8") as f:
         f.write(html)
     print(json.dumps({"ok": True, "path": path, "bytes": len(html.encode("utf-8")),
-                      "rounds": len(rounds), "keep": keep,
+                      "rounds": len(rounds), "keep": keep, "scope": scope,
                       "archived": data["archived"]}, ensure_ascii=False))
 
 
 def main():
-    parser = argparse.ArgumentParser(description="开发问题记录文档管理工具")
+    parser = argparse.ArgumentParser(description="开发问题记录文档管理工具（按项目+会话物理隔离）")
     sub = parser.add_subparsers(dest="command", required=True)
 
-    p = sub.add_parser("init"); p.add_argument("project_dir"); p.set_defaults(func=cmd_init)
+    def add_scope(p):
+        p.add_argument("--scope", default=None,
+                       help="隔离作用域，默认当前会话 ID；不同会话/项目互不干扰")
+
+    p = sub.add_parser("init"); p.add_argument("project_dir"); add_scope(p); p.set_defaults(func=cmd_init)
     p = sub.add_parser("add")
     p.add_argument("project_dir")
     p.add_argument("--round", type=int, default=None)
     p.add_argument("--title", default=None)
     p.add_argument("--issues", required=True, help="JSON 数组字符串")
-    p.set_defaults(func=cmd_add)
-    p = sub.add_parser("list"); p.add_argument("project_dir"); p.set_defaults(func=cmd_list)
+    add_scope(p); p.set_defaults(func=cmd_add)
+    p = sub.add_parser("list"); p.add_argument("project_dir"); add_scope(p); p.set_defaults(func=cmd_list)
     p = sub.add_parser("deploy")
     p.add_argument("project_dir"); p.add_argument("--round", type=int, required=True)
-    p.set_defaults(func=cmd_deploy)
+    add_scope(p); p.set_defaults(func=cmd_deploy)
     p = sub.add_parser("resolve")
     p.add_argument("project_dir"); p.add_argument("--round", type=int, required=True)
     p.add_argument("--issues", required=True, help="逗号分隔的问题序号，如 1,3")
-    p.set_defaults(func=cmd_resolve)
+    add_scope(p); p.set_defaults(func=cmd_resolve)
     p = sub.add_parser("flow")
     p.add_argument("project_dir")
     p.add_argument("--round", type=int, required=True, help="原轮次")
@@ -602,18 +642,18 @@ def main():
     p.add_argument("--new-issues", default=None,
                    help="JSON 数组，与 issues 一一对应，含 title/desc/solution/image")
     p.add_argument("--title", default=None, help="新轮次标题")
-    p.set_defaults(func=cmd_flow)
+    add_scope(p); p.set_defaults(func=cmd_flow)
     p = sub.add_parser("rework")
     p.add_argument("project_dir"); p.add_argument("--round", type=int, required=True)
     p.add_argument("--issues", required=True, help="逗号分隔的问题序号")
-    p.set_defaults(func=cmd_rework)
+    add_scope(p); p.set_defaults(func=cmd_rework)
     p = sub.add_parser("image")
     p.add_argument("project_dir"); p.add_argument("--source", required=True)
     p.add_argument("--name", default=None)
-    p.set_defaults(func=cmd_image)
+    add_scope(p); p.set_defaults(func=cmd_image)
     p = sub.add_parser("html")
     p.add_argument("project_dir"); p.add_argument("--project", default=None)
-    p.set_defaults(func=cmd_html)
+    add_scope(p); p.set_defaults(func=cmd_html)
 
     args = parser.parse_args()
     try:
