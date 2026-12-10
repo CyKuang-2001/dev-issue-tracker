@@ -4,6 +4,7 @@
 
 1. <!-- issue:N-1 status:pending time:YYYY-MM-DD HH:MM:SS --> **<问题标题>** — <一段话描述现象与原因，简洁明了>
    - 配图：![问题标题](assets/dev-issues/<文件名>.png)
+   - 配图：![问题标题 2](assets/dev-issues/<文件名2>.png)   <!-- 一个问题可多行配图；HTML 多图渲染为左右滑动卡片 -->
    - 方案：<简洁的修复方案>
 
 2. <!-- issue:N-2 status:pending time:YYYY-MM-DD HH:MM:SS --> **<问题标题>** — <一段话描述现象与原因>

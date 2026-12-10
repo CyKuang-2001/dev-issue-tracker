@@ -83,10 +83,26 @@ CSS = """
   .sol{background:#f8fafc;border-left:3px solid #a5b4fc;border-radius:0 8px 8px 0;
     margin-top:10px;padding:8px 12px;font-size:13px;color:#334155}
   .sol b{color:var(--brand)}
-  .shot{margin-top:12px;border:1px solid var(--line);border-radius:10px;
+  .shots{margin-top:12px;border:1px solid var(--line);border-radius:10px;
     overflow:hidden;background:#fff;max-width:420px}
-  .shot img{display:block;width:100%;height:auto;cursor:zoom-in;transition:opacity .2s}
-  .shot img:hover{opacity:.88}
+  .shots .track{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;
+    scrollbar-width:none;-webkit-overflow-scrolling:touch}
+  .shots .track::-webkit-scrollbar{display:none}
+  .shots .slide{flex:0 0 100%;scroll-snap-align:start;position:relative;background:#fafafa}
+  .shots .slide img{display:block;width:100%;height:auto;cursor:zoom-in;transition:opacity .2s}
+  .shots .slide img:hover{opacity:.9}
+  .shots .nav{position:absolute;top:50%;transform:translateY(-50%);width:30px;height:30px;
+    border-radius:50%;border:1px solid var(--line);background:rgba(255,255,255,.9);
+    color:var(--text);font-size:18px;line-height:1;cursor:pointer;display:flex;
+    align-items:center;justify-content:center;box-shadow:0 1px 4px rgba(16,24,40,.12)}
+  .shots .nav:hover{background:var(--brand-soft);color:var(--brand)}
+  .shots .nav.prev{left:8px} .shots .nav.next{right:8px}
+  .shots .dots{display:flex;justify-content:center;gap:6px;padding:8px 0}
+  .shots .dots i{width:7px;height:7px;border-radius:50%;background:#cbd5e1;
+    display:inline-block;transition:background .2s,transform .2s}
+  .shots .dots i.on{background:var(--brand);transform:scale(1.25)}
+  .shots .cap{font-size:11px;color:var(--muted);padding:6px 10px;background:#fafafa;
+    border-top:1px solid var(--line);text-align:center}
   .lb{display:none;position:fixed;inset:0;z-index:9999;background:rgba(241,245,249,.97);
     align-items:center;justify-content:center;padding:40px}
   .lb.show{display:flex}
@@ -104,6 +120,12 @@ CSS = """
   .lb .close:hover{background:var(--brand-soft);color:var(--brand)}
   .lb .cap{position:absolute;bottom:22px;left:0;right:0;text-align:center;
     font-size:13px;color:var(--muted)}
+  .lb .nav{position:absolute;top:50%;transform:translateY(-50%);width:48px;height:48px;
+    border-radius:50%;border:1px solid var(--line);background:rgba(255,255,255,.92);
+    color:var(--text);font-size:28px;line-height:1;cursor:pointer;
+    box-shadow:0 2px 12px rgba(16,24,40,.14);display:flex;align-items:center;justify-content:center}
+  .lb .nav:hover{background:var(--brand-soft);color:var(--brand)}
+  .lb .nav.prev{left:28px} .lb .nav.next{right:28px}
   .shot .cap{font-size:11px;color:var(--muted);padding:6px 10px;background:#fafafa;border-top:1px solid var(--line)}
   .note{margin-top:24px;background:#fff;border:1px dashed #cbd5e1;border-radius:12px;
     padding:16px 20px;font-size:13px;color:var(--muted)}
@@ -115,7 +137,9 @@ CSS = """
 LIGHTBOX = """
 <div class="lb" id="lb" title="点击背景或按 ESC 关闭">
   <button class="close" type="button" aria-label="关闭">&times;</button>
-  <div class="hint">滚轮缩放 · 拖动平移 · 双击复位 · ESC 关闭</div>
+  <button class="nav prev" id="lb-prev" type="button" aria-label="上一张">&#8249;</button>
+  <button class="nav next" id="lb-next" type="button" aria-label="下一张">&#8250;</button>
+  <div class="hint">滚轮缩放 · 拖动平移 · 双击复位 · ←/→ 切图 · ESC 关闭</div>
   <img id="lb-img" src="" alt="放大图">
   <div class="cap" id="lb-cap"></div>
 </div>
@@ -124,31 +148,37 @@ LIGHTBOX = """
   var lb=document.getElementById('lb'),
       img=document.getElementById('lb-img'),
       cap=document.getElementById('lb-cap'),
-      close=lb.querySelector('.close');
+      close=lb.querySelector('.close'),
+      prev=document.getElementById('lb-prev'),
+      next=document.getElementById('lb-next');
+  var gallery=[], index=0;
   var scale=1, tx=0, ty=0, dragging=false, sx=0, sy=0, ox=0, oy=0;
   var MIN=0.5, MAX=6;
-  function apply(){
-    img.style.transform='translate('+tx+'px,'+ty+'px) scale('+scale+')';
-  }
+  function apply(){ img.style.transform='translate('+tx+'px,'+ty+'px) scale('+scale+')'; }
   function reset(){ scale=1; tx=0; ty=0; apply(); }
-  function open(el){
-    img.src=el.src; cap.textContent='配图：'+(el.dataset.cap||el.alt||'');
+  function showAt(i){
+    if(!gallery.length) return;
+    index=(i+gallery.length)%gallery.length;
+    var el=gallery[index];
+    img.src=el.src; cap.textContent=(index+1)+' / '+gallery.length+'　'+(el.dataset.cap||el.alt||'');
     reset();
+  }
+  function open(el){
+    var group=el.closest('.shots');
+    gallery = group ? Array.prototype.slice.call(group.querySelectorAll('img.zoomable')) : [el];
+    showAt(gallery.indexOf(el));
     lb.classList.add('show'); document.body.style.overflow='hidden';
   }
   function hide(){
     lb.classList.remove('show'); img.src=''; img.classList.remove('zoomed');
-    document.body.style.overflow=''; reset();
+    document.body.style.overflow=''; reset(); gallery=[];
   }
-  // 以鼠标位置为锚点缩放：保持鼠标下的图像点在缩放前后屏幕坐标不变
   function zoomAt(clientX, clientY, factor){
     var next=Math.min(MAX, Math.max(MIN, scale*factor));
     var k=next/scale;
-    // 当前鼠标相对图片中心（transform 原点）的偏移
     var r=img.getBoundingClientRect();
     var cx=r.left+r.width/2, cy=r.top+r.height/2;
     var dx=clientX-cx, dy=clientY-cy;
-    // 缩放后该点相对中心变为 k 倍，调整平移量抵消
     tx = clientX-(cx+dx*k) + tx*k;
     ty = clientY-(cy+dy*k) + ty*k;
     scale=next;
@@ -170,12 +200,37 @@ LIGHTBOX = """
   });
   document.addEventListener('mouseup',function(){ dragging=false; img.classList.remove('drag'); });
   img.addEventListener('dblclick',function(e){ e.stopPropagation(); reset(); });
+  prev.addEventListener('click',function(e){ e.stopPropagation(); showAt(index-1); });
+  next.addEventListener('click',function(e){ e.stopPropagation(); showAt(index+1); });
   document.addEventListener('click',function(e){
     var t=e.target;
     if(t.classList && t.classList.contains('zoomable')){ open(t); return; }
-    if(t===lb || t===close || (t===cap)){ hide(); }
+    if(t===lb || t===close || t===cap){ hide(); }
   });
-  document.addEventListener('keydown',function(e){ if(e.key==='Escape' && lb.classList.contains('show')) hide(); });
+  document.addEventListener('keydown',function(e){
+    if(!lb.classList.contains('show')) return;
+    if(e.key==='Escape'){ hide(); }
+    else if(e.key==='ArrowLeft'){ showAt(index-1); }
+    else if(e.key==='ArrowRight'){ showAt(index+1); }
+  });
+  // 卡片滚动时同步圆点
+  document.querySelectorAll('.shots').forEach(function(g){
+    var track=g.querySelector('.track'), dots=g.querySelectorAll('.dots i');
+    if(!track) return;
+    track.addEventListener('scroll',function(){
+      var i=Math.round(track.scrollLeft/track.clientWidth);
+      dots.forEach(function(d,j){ d.classList.toggle('on', j===i); });
+    },{passive:true});
+    // nav 按钮滚动对应卡片
+    g.querySelectorAll('.nav').forEach(function(b){
+      b.addEventListener('click',function(e){
+        e.stopPropagation();
+        var dir=b.classList.contains('next')?1:-1;
+        var i=Math.round(track.scrollLeft/track.clientWidth)+dir;
+        track.scrollTo({left:i*track.clientWidth, behavior:'smooth'});
+      });
+    });
+  });
 })();
 </script>"""
 
@@ -261,11 +316,27 @@ def render(data):
             if it.get("solution"):
                 sol = f'<div class="sol"><b>方案：</b>{escape(it["solution"])}</div>'
             shot = ""
-            if it.get("image"):
-                shot = (f'<div class="shot"><img src="{escape(it["image"], quote=True)}" '
+            imgs = it.get("images") or ([it["image"]] if it.get("image") else [])
+            imgs = [x for x in imgs if x]
+            if imgs:
+                slides = []
+                for im in imgs:
+                    slides.append(
+                        f'<div class="slide"><img src="{escape(im, quote=True)}" '
                         f'alt="{escape(it["title"], quote=True)}" class="zoomable" '
-                        f'data-cap="{escape(it["title"], quote=True)}">'
-                        f'<div class="cap">配图：{escape(it["title"])} · 点击放大</div></div>')
+                        f'data-cap="{escape(it["title"], quote=True)}"></div>')
+                nav = ""
+                dots = ""
+                if len(imgs) > 1:
+                    nav = ('<button class="nav prev" type="button" aria-label="上一张">&#8249;</button>'
+                           '<button class="nav next" type="button" aria-label="下一张">&#8250;</button>')
+                    dots = '<div class="dots">' + "".join(
+                        f'<i class="{"on" if j == 0 else ""}"></i>' for j in range(len(imgs))
+                    ) + '</div>'
+                cap_txt = (f'配图 {len(imgs)} 张 · 左右滑动 / 点击放大' if len(imgs) > 1
+                           else f'配图：{escape(it["title"])} · 点击放大')
+                shot = (f'<div class="shots"><div class="track">{"".join(slides)}</div>'
+                        f'{nav}{dots}<div class="cap">{cap_txt}</div></div>')
             source = ""
             if it.get("source"):
                 source = f'<div class="source">↪️ {escape(it["source"])}</div>'

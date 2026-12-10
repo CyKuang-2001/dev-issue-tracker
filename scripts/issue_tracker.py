@@ -209,14 +209,18 @@ def render_issue(rid, seq, item, ts=None):
     desc = str(item.get("desc", "")).strip()
     sol = str(item.get("solution", "")).strip()
     img = str(item.get("image", "")).strip()
+    raw_images = item.get("images")
+    imgs = [str(x).strip() for x in raw_images if str(x).strip()] if isinstance(raw_images, list) else []
+    if img and img not in imgs:
+        imgs.insert(0, img)
     source = str(item.get("source", "")).strip()
     lineage = str(item.get("lineage", "")).strip() or iid
     lin_part = f" lineage:{lineage}" if lineage else ""
     lines = [f"{seq}. <!-- issue:{iid} status:pending time:{ts}{lin_part} --> **{t}** — {desc}"]
     if source:
         lines.append(f"   - 来源：{source}")
-    if img:
-        lines.append(f"   - 配图：![{t}]({img})")
+    for im in imgs:
+        lines.append(f"   - 配图：![{t}]({im})")
     if sol:
         lines.append(f"   - 方案：{sol}")
     return "\n".join(lines)
@@ -311,6 +315,7 @@ def parse_rounds(state_root):
             desc = ""
             sol = ""
             img = ""
+            imgs = []
             source = ""
             for ln in lines:
                 if ln.startswith("- 方案：") or ln.startswith("- 方案（已失效）："):
@@ -319,7 +324,11 @@ def parse_rounds(state_root):
                     source = ln.split("：", 1)[1].strip()
                 elif ln.startswith("- 配图："):
                     mm = re.search(r"\(([^)]+)\)", ln)
-                    img = mm.group(1).strip() if mm else ""
+                    if mm:
+                        im = mm.group(1).strip()
+                        imgs.append(im)
+                        if not img:
+                            img = im
                 elif not title_txt and ("**" in ln):
                     mm = re.search(r"\*\*(.+?)\*\*", ln)
                     title_txt = mm.group(1).strip() if mm else ln.lstrip("0123456789. ")
@@ -331,7 +340,7 @@ def parse_rounds(state_root):
                 "seq": seq, "id": iid, "status": st,
                 "time": itime, "done": idone, "lineage": anchor_lin,
                 "title": title_txt or iid, "desc": desc,
-                "solution": sol, "image": img, "source": source,
+                "solution": sol, "image": img, "images": imgs, "source": source,
             })
         rounds.append({
             "round": rid, "status": block_status(b), "time": block_time(b),
@@ -548,7 +557,7 @@ def extract_issue_from_block(block, iid):
             target = mm
             break
     if target is None:
-        return {"title": iid, "desc": "", "image": "", "source": "",
+        return {"title": iid, "desc": "", "image": "", "images": [], "source": "",
                 "old_solution": "", "lineage": iid}
     lineage = (target.group(5) or "").strip() or iid
     after = block[target.end():]
@@ -558,6 +567,7 @@ def extract_issue_from_block(block, iid):
     lines = [ln.strip() for ln in after.splitlines()
              if ln.strip() and ln.strip() != "---"]
     title_txt, desc, img, old_sol = "", "", "", ""
+    imgs = []
     for ln in lines:
         if ln.startswith("- 方案：") or ln.startswith("- 方案（已失效）："):
             old_sol = ln.split("：", 1)[1].strip()
@@ -565,12 +575,16 @@ def extract_issue_from_block(block, iid):
             pass
         elif ln.startswith("- 配图："):
             mm = re.search(r"\(([^)]+)\)", ln)
-            img = mm.group(1).strip() if mm else ""
+            if mm:
+                im = mm.group(1).strip()
+                imgs.append(im)
+                if not img:
+                    img = im
         elif not title_txt and "**" in ln:
             mm = re.search(r"\*\*(.+?)\*\*", ln)
             title_txt = mm.group(1).strip() if mm else iid
             desc = ln.split("**", 2)[-1].lstrip(" —-").strip()
-    return {"title": title_txt or iid, "desc": desc, "image": img,
+    return {"title": title_txt or iid, "desc": desc, "image": img, "images": imgs,
             "old_solution": old_sol, "lineage": lineage}
 
 
@@ -629,6 +643,9 @@ def cmd_flow(args):
         item.setdefault("lineage", o["lineage"])
         if o["image"]:
             item.setdefault("image", o["image"])
+        if o.get("images"):
+            cur = item.get("images") or []
+            item["images"] = list(dict.fromkeys(list(cur) + list(o["images"])))
         new_items[idx] = item
 
     # 3) 原问题标记 flowed（写入处理时间）
@@ -758,6 +775,9 @@ def cmd_next(args):
         item.setdefault("lineage", o["lineage"])
         if o["image"]:
             item.setdefault("image", o["image"])
+        if o.get("images"):
+            cur = item.get("images") or []
+            item["images"] = list(dict.fromkeys(list(cur) + list(o["images"])))
         new_items[idx] = item
 
     if args.append_issues:
