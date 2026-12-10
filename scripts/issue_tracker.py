@@ -175,6 +175,29 @@ def block_issues(block):
             for m in ISSUE_RE.finditer(block)]
 
 
+def assert_round_deployed(blocks, rid, action="进入下一轮"):
+    """校验轮次已部署，才允许销项/流转/进入下一轮。
+
+    核心规则：只有部署后、用户验证反馈，才能推进流程。部署前（pending）
+    发现问题、需要再修改时，应继续在本轮修改并记录（add 到本轮），
+    绝不允许建新轮次或销项/流转。
+    """
+    src = next((b for r, b in blocks if r == rid), None)
+    if src is None:
+        raise ValueError(f"找不到第 {rid} 轮")
+    st = block_status(src)
+    pending_issues = [iid for iid, s, _, _, _ in block_issues(src) if s == "pending"]
+    if st == "pending" or pending_issues:
+        detail = (f"仍有未部署问题：{', '.join(pending_issues)}" if pending_issues
+                  else "轮次状态为 pending（尚未部署）")
+        raise ValueError(
+            f"第 {rid} 轮尚未经过部署验证，不能{action}（{detail}）。"
+            "部署前发现问题应在当前轮继续修改并记录（add 到本轮），不要新建轮次；"
+            "待用户下达部署指令、完成部署并给出验证反馈后，才能进入下一轮。"
+        )
+    return src
+
+
 def next_round_id(blocks):
     return max((rid for rid, _ in blocks), default=0) + 1
 
@@ -571,6 +594,8 @@ def cmd_flow(args):
     src = next((b for rid, b in blocks if rid == args.round), None)
     if src is None:
         raise ValueError(f"找不到第 {args.round} 轮")
+    # 硬校验：必须已部署验证，才能流转/建新轮（部署前修改应留在本轮）
+    assert_round_deployed(blocks, args.round, "流转问题")
     # 用 parse_rounds 的逻辑抽取单轮问题
     tmp = {"rounds": [{"round": args.round, "status": "deployed", "time": "",
                        "title": "", "issues": []}]}
@@ -666,6 +691,8 @@ def cmd_next(args):
     src = next((b for r, b in blocks if r == rid), None)
     if src is None:
         raise ValueError(f"找不到第 {rid} 轮")
+    # 硬校验：必须已部署验证，才能进入下一轮（部署前修改应留在本轮）
+    src = assert_round_deployed(blocks, rid, "进入下一轮")
 
     issues = block_issues(src)
     if not issues:
