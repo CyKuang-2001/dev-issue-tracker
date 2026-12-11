@@ -8,6 +8,8 @@
   :root{
     --bg:#f4f6fb; --card:#ffffff; --text:#1f2937; --muted:#6b7280;
     --line:#e5e7eb; --brand:#4f46e5; --brand-soft:#eef2ff;
+    --proposed:#0891b2; --proposed-bg:#cffafe;
+    --fixed:#d97706; --fixed-bg:#fef3c7;
     --pending:#d97706; --pending-bg:#fef3c7;
     --deployed:#2563eb; --deployed-bg:#dbeafe;
     --verified:#059669; --verified-bg:#d1fae5;
@@ -25,7 +27,7 @@
   .hero h1{margin:14px 0 6px;font-size:28px;letter-spacing:-.02em}
   .hero .meta{color:var(--muted);font-size:13px}
   .hero .meta b{color:var(--text);font-weight:600}
-  .stats{display:grid;grid-template-columns:repeat(5,1fr);gap:14px;margin-top:22px}
+  .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:12px;margin-top:22px}
   .stat{background:#fff;border:1px solid var(--line);border-radius:12px;padding:14px 16px;
     box-shadow:0 1px 2px rgba(16,24,40,.04)}
   .stat .n{font-size:24px;font-weight:700;line-height:1.1}
@@ -43,6 +45,8 @@
   .round-head h2{margin:0;font-size:17px}
   .round-time{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
   .badge{font-size:11px;font-weight:700;padding:3px 10px;border-radius:999px;white-space:nowrap}
+  .b-proposed{color:var(--proposed);background:var(--proposed-bg)}
+  .b-fixed{color:var(--fixed);background:var(--fixed-bg)}
   .b-pending{color:var(--pending);background:var(--pending-bg)}
   .b-deployed{color:var(--deployed);background:var(--deployed-bg)}
   .b-verified{color:var(--verified);background:var(--verified-bg)}
@@ -59,6 +63,7 @@
   .issue-body{flex:1;min-width:0}
   .issue-title{font-weight:700;font-size:15px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
   .issue-title .state{width:9px;height:9px;border-radius:50%;display:inline-block;flex:0 0 auto}
+  .s-proposed{background:var(--proposed)} .s-fixed{background:var(--fixed)}
   .s-pending{background:var(--pending)} .s-deployed{background:var(--deployed)}
   .s-verified{background:var(--verified)} .s-flowed{background:var(--flowed)}
   .issue-time{margin:5px 0 8px;font-size:11px;color:var(--muted);
@@ -127,24 +132,23 @@
   <span class="tag">DEV ISSUE TRACKER · 开发问题记录</span>
   <h1>开发问题记录</h1>
   <div class="meta">项目：<b>用户中心前端</b> &nbsp;·&nbsp;
-    生成时间：<b>2026-12-10 16:16:04</b> &nbsp;·&nbsp;
+    生成时间：<b>2026-12-11 09:30:00</b> &nbsp;·&nbsp;
     存档策略：<b>仅保留最近 20 轮</b></div>
-  <div class="stats"><div class="stat"><div class="n">2</div><div class="l">当前轮次</div></div><div class="stat"><div class="n">3</div><div class="l">问题总数</div></div><div class="stat"><div class="n" style="color:var(--verified)">2</div><div class="l">已销项</div></div><div class="stat"><div class="n" style="color:var(--flowed)">1</div><div class="l">已流转</div></div><div class="stat"><div class="n">1</div><div class="l">待验证</div></div></div>
+  <div class="stats"><div class="stat"><div class="n">3</div><div class="l">当前轮次</div></div><div class="stat"><div class="n">5</div><div class="l">问题总数</div></div><div class="stat"><div class="n" style="color:var(--proposed)">1</div><div class="l">方案未执行</div></div><div class="stat"><div class="n" style="color:var(--fixed)">1</div><div class="l">待部署</div></div><div class="stat"><div class="n" style="color:var(--deployed)">1</div><div class="l">待验证</div></div><div class="stat"><div class="n" style="color:var(--verified)">1</div><div class="l">已解决</div></div><div class="stat"><div class="n" style="color:var(--flowed)">1</div><div class="l">曾流转</div></div></div>
 </div></div>
 <div class="wrap">
-  <div class="legend"><span><i class="dot s-pending"></i>⏳ 待部署</span><span><i class="dot s-deployed"></i>🚀 已部署 · 待验证</span><span><i class="dot s-verified"></i>✅ 已验证销项</span><span><i class="dot s-flowed"></i>↪️ 已流转到下一轮</span></div>
-  <section class="round latest"><div class="round-head"><h2>第 2 轮</h2><span class="round-time">🕐 2026-12-10 16:16:04</span><span class="badge b-pending">⏳ 待部署</span><span class="spacer"></span><span class="count">1 个问题 · 0 已销项</span></div><div class="progress"><i style="width:0%"></i></div><div class="issues"><div class="issue"><div class="num">1</div><div class="issue-body"><div class="issue-title"><i class="state s-pending"></i>头像不显示（流转）</div><div class="issue-time"><span>🕐 创建 2026-12-10 16:16:04</span></div><div class="source">↪️ 由第 1 轮 1-2 流转（原方案：补齐 CDN 域名。）</div><p class="desc">仍 404，证书未下发。</p><div class="shots"><div class="track"><div class="slide"><img src="docker-icon.png" alt="头像不显示（流转）" class="zoomable" data-cap="头像不显示（流转）"></div><div class="slide"><img src="docker-icon.png" alt="头像不显示（流转）" class="zoomable" data-cap="头像不显示（流转）"></div><div class="slide"><img src="docker-icon.png" alt="头像不显示（流转）" class="zoomable" data-cap="头像不显示（流转）"></div></div><button class="nav prev" type="button" aria-label="上一张">&#8249;</button><button class="nav next" type="button" aria-label="下一张">&#8250;</button><div class="dots"><i class="on"></i><i class=""></i><i class=""></i></div><div class="cap">配图 3 张 · 左右滑动 / 点击放大</div></div><div class="sol"><b>方案：</b>部署 ingress 证书。</div></div></div></div></section><section class="round"><div class="round-head"><h2>第 1 轮</h2><span class="round-time">🕐 2026-12-10 16:16:00</span><span class="badge b-flowed">↪️ 含流转</span><span class="spacer"></span><span class="count">3 个问题 · 2 已销项</span></div><div class="progress"><i style="width:67%"></i></div><div class="issues"><div class="issue"><div class="num">1</div><div class="issue-body"><div class="issue-title"><i class="state s-verified"></i>登录后跳转失效<span class="badge b-verified">✅ 已验证销项</span></div><div class="issue-time"><span>🕐 创建 2026-12-10 16:16:00</span><span class="done">✅ 处理 2026-12-10 16:16:03</span></div><p class="desc">扫码登录后停留在登录页。</p><div class="sol"><b>方案：</b>先清旧 token。</div></div></div><div class="issue"><div class="num">2</div><div class="issue-body"><div class="issue-title"><i class="state s-flowed"></i>头像不显示<span class="badge b-flowed">↪️ 已流转到下一轮</span></div><div class="issue-time"><span>🕐 创建 2026-12-10 16:16:00</span><span class="done">✅ 处理 2026-12-10 16:16:04</span></div><p class="desc">头像 404。</p><div class="shots"><div class="track"><div class="slide"><img src="docker-icon.png" alt="头像不显示" class="zoomable" data-cap="头像不显示"></div></div><div class="cap">配图：头像不显示 · 点击放大</div></div><div class="sol"><b>方案：</b>补齐 CDN 域名。</div></div></div><div class="issue"><div class="num">3</div><div class="issue-body"><div class="issue-title"><i class="state s-verified"></i>退出登录报错<span class="badge b-verified">✅ 已验证销项</span></div><div class="issue-time"><span>🕐 创建 2026-12-10 16:16:00</span><span class="done">✅ 处理 2026-12-10 16:16:03</span></div><p class="desc">点击退出报 500。</p><div class="sol"><b>方案：</b>修复 session 清理逻辑。</div></div></div></div></section>
+  <div class="legend"><span><i class="dot s-proposed"></i>📝 方案已出未执行</span><span><i class="dot s-fixed"></i>⏳ 方案已执行待部署</span><span><i class="dot s-deployed"></i>🚀 已部署待验证</span><span><i class="dot s-verified"></i>✅ 已解决</span><span><i class="dot s-flowed"></i>↪️ 流转下一轮</span></div>
+  <section class="round latest"><div class="round-head"><h2>第 3 轮</h2><span class="round-time">🕐 2026-12-11 09:30:00</span><span class="badge b-proposed">📝 方案已出未执行</span><span class="spacer"></span><span class="count">2 个问题 · 0 已销项</span></div><div class="progress"><i style="width:0%"></i></div><div class="issues"><div class="issue"><div class="num">1</div><div class="issue-body"><div class="issue-title"><i class="state s-proposed"></i>密码找回邮件未发送</div><div class="issue-time"><span>🕐 创建 2026-12-11 09:30:00</span></div><p class="desc">点击找回无邮件。</p><div class="sol"><b>方案：</b>检查队列配置。</div></div></div><div class="issue"><div class="num">2</div><div class="issue-body"><div class="issue-title"><i class="state s-fixed"></i>个人页加载慢<span class="badge b-fixed">⏳ 方案已执行待部署</span></div><div class="issue-time"><span>🕐 创建 2026-12-11 09:30:00</span><span class="done">✅ 处理 2026-12-11 09:31:00</span></div><p class="desc">首屏 5 秒。</p><div class="sol"><b>方案：</b>加缓存。</div></div></div></div></section><section class="round"><div class="round-head"><h2>第 2 轮</h2><span class="round-time">🕐 2026-12-11 09:20:00</span><span class="badge b-deployed">🚀 已部署待验证</span><span class="spacer"></span><span class="count">1 个问题 · 0 已销项</span></div><div class="progress"><i style="width:0%"></i></div><div class="issues"><div class="issue"><div class="num">1</div><div class="issue-body"><div class="issue-title"><i class="state s-deployed"></i>头像不显示<span class="badge b-deployed">🚀 已部署待验证</span></div><div class="issue-time"><span>🕐 创建 2026-12-11 09:20:00</span><span class="done">✅ 处理 2026-12-11 09:22:00</span></div><p class="desc">仍 404。</p><div class="shots"><div class="track"><div class="slide"><img src="docker-icon.png" alt="头像不显示" class="zoomable" data-cap="头像不显示"></div><div class="slide"><img src="docker-icon.png" alt="头像不显示" class="zoomable" data-cap="头像不显示"></div><div class="slide"><img src="docker-icon.png" alt="头像不显示" class="zoomable" data-cap="头像不显示"></div></div><button class="nav prev" type="button" aria-label="上一张">&#8249;</button><button class="nav next" type="button" aria-label="下一张">&#8250;</button><div class="dots"><i class="on"></i><i class=""></i><i class=""></i></div><div class="cap">配图 3 张 · 左右滑动 / 点击放大</div></div><div class="sol"><b>方案：</b>部署 ingress 证书。</div></div></div></div></section><section class="round"><div class="round-head"><h2>第 1 轮</h2><span class="round-time">🕐 2026-12-11 09:10:00</span><span class="badge b-flowed">↪️ 含流转</span><span class="spacer"></span><span class="count">2 个问题 · 1 已销项</span></div><div class="progress"><i style="width:50%"></i></div><div class="issues"><div class="issue"><div class="num">1</div><div class="issue-body"><div class="issue-title"><i class="state s-verified"></i>登录后跳转失效<span class="badge b-verified">✅ 已解决</span></div><div class="issue-time"><span>🕐 创建 2026-12-11 09:10:00</span><span class="done">✅ 处理 2026-12-11 09:15:00</span></div><p class="desc">扫码后停留登录页。</p><div class="sol"><b>方案：</b>清旧 token。</div></div></div><div class="issue"><div class="num">2</div><div class="issue-body"><div class="issue-title"><i class="state s-flowed"></i>头像不显示<span class="badge b-flowed">↪️ 流转下一轮</span></div><div class="issue-time"><span>🕐 创建 2026-12-11 09:10:00</span><span class="done">✅ 处理 2026-12-11 09:18:00</span></div><p class="desc">头像 404。</p><div class="shots"><div class="track"><div class="slide"><img src="docker-icon.png" alt="头像不显示" class="zoomable" data-cap="头像不显示"></div></div><div class="cap">配图：头像不显示 · 点击放大</div></div><div class="sol"><b>方案：</b>补 CDN 域名。</div></div></div></div></section>
   <div class="note">
     <b>使用说明</b>
     <ol>
-      <li>每轮可包含多个问题。开发期间只改代码、记录问题，<b>不执行部署</b>；攒够后由你下达部署指令。</li>
-      <li>部署后输出本页，由你逐项确认 Bug 是否真的修好了。</li>
-      <li>验证通过标记 <b>✅ 已销项</b>；未通过的标记 <b>↪️ 已流转到下一轮</b>，
-        原问题记录保留并标注流转，同时作为新一轮问题置顶记录（含来源与新方案）。</li>
+      <li>每轮可包含多个问题。状态流转：<b>📝 方案已出未执行</b> →（execute）<b>⏳ 方案已执行待部署</b>
+        →（deploy）<b>🚀 已部署待验证</b> → 验证后 <b>✅ 已解决</b> 或 <b>↪️ 流转下一轮</b>。</li>
+      <li>部署后输出本页，由你逐项确认 Bug 是否真的修好了；未部署的问题不会被推进到下一轮。</li>
       <li>轮次按时间<b>由近及远</b>排列；超过 20 轮的历史自动归档至
         <code>archive/DEV_ISSUES_ARCHIVE.md</code>（当前已归档 <b>0</b> 轮）。</li>
       <li>顶部统计<b>按问题去重</b>：同一问题流转多轮只算 1 个；「问题总数」为独立问题数，
-        「已销项/待验证」取最新状态，「已流转」为曾流转过的独立问题数。</li>
+        各状态取该问题最新状态，「曾流转」为历史上流转过的独立问题数。</li>
     </ol>
   </div>
   <footer>由 dev-issue-tracker 技能生成 · 时间戳精确到秒 · 静态页面无卡顿</footer>

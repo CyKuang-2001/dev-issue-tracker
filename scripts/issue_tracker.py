@@ -2,14 +2,20 @@
 # -*- coding: utf-8 -*-
 """开发问题记录文档（DEV_ISSUES.md）管理工具。
 
-状态流转：pending(待部署) -> deployed(待验证) -> verified(已销项)
-            或 deployed -> flowed(已流转到下一轮)
-测试反馈后：已修复的 resolve 销项；未修复的用 flow 一次性完成
-  「原问题标记 flowed」+「在新轮次记录该问题（带来源与新方案）」。
+状态流转（五态）：
+  proposed(方案已出未执行) -> fixed(方案已执行待部署) -> deployed(已部署待验证)
+      -> verified(已解决)
+      -> flowed(流转下一轮)  [验证未通过时]
+
+  add      记录问题 -> proposed；execute 标记代码已改 -> fixed；
+  deploy   部署 -> deployed；验证后 next/resolve 销项 -> verified，
+            未修复则 next/flow 流转 -> flowed（并在新轮次置顶记录）。
+  兼容：旧文档的 pending 视为 fixed（方案已执行待部署）。
 
 子命令：
   init      在项目根目录初始化文档（已存在则不动）
-  add       追加一轮问题记录（新轮次置顶）；--round 存在时追加到该轮
+  add       追加一轮问题记录（新轮次置顶）；--round 存在时追加到该轮，状态 proposed
+  execute   将指定问题从 proposed 标记为 fixed（方案已执行待部署）
   list      以 JSON 输出所有轮次与问题状态（供 Agent 解析）
   deploy    将指定轮次标记为已部署、待验证
   next      进入下一轮（主命令）：本轮所有问题都有反馈后，一步完成销项/流转 + 开启新轮次
@@ -47,6 +53,23 @@ IMAGE_DIR = os.path.join("assets", "dev-issues")
 DEFAULT_KEEP = 20
 STATE_DIR = ".dev-issues"          # 所有状态文件所在的隔离根目录
 DEFAULT_SCOPE = "default"          # 无会话 ID 时的兜底作用域
+
+# 五态定义（顺序即流程顺序）
+STATUS_ORDER = ("proposed", "fixed", "deployed", "verified", "flowed")
+STATUS_LABEL = {
+    "proposed": "方案已出未执行",
+    "fixed": "方案已执行待部署",
+    "deployed": "已部署待验证",
+    "verified": "已解决",
+    "flowed": "流转下一轮",
+}
+# 旧状态 pending 归一化：视为 fixed（方案已执行待部署）
+LEGACY_STATUS = {"pending": "fixed", "rework": "flowed"}
+
+
+def norm_status(st):
+    """把历史状态归一到五态（pending->fixed, rework->flowed）。"""
+    return LEGACY_STATUS.get(st, st)
 
 
 def current_session_id():
@@ -97,7 +120,7 @@ HEADER = """# 开发问题记录
 
 > 记录开发过程中的问题与修复方案，避免在每次修改后重复部署环境。
 > 流程：记录问题（只改代码，不部署） → 累积 → 部署 → 手动验证 → 销项 / 流转下一轮。
-> 图例：⏳ 待部署 · 🚀 待验证（已部署） · ✅ 已销项 · ↪️ 已流转到下一轮
+> 图例：📝 方案已出未执行 · ⏳ 方案已执行待部署 · 🚀 已部署待验证 · ✅ 已解决 · ↪️ 流转下一轮
 > 主文档仅保留最近 {keep} 轮，更早记录见 archive/DEV_ISSUES_ARCHIVE.md。
 
 ---
@@ -178,20 +201,19 @@ def block_issues(block):
 def assert_round_deployed(blocks, rid, action="进入下一轮"):
     """校验轮次已部署，才允许销项/流转/进入下一轮。
 
-    核心规则：只有部署后、用户验证反馈，才能推进流程。部署前（pending）
-    发现问题、需要再修改时，应继续在本轮修改并记录（add 到本轮），
+    核心规则：只有部署后、用户验证反馈，才能推进流程。部署前发现
+    问题、需要再修改时，应继续在本轮修改并记录（add 到本轮），
     绝不允许建新轮次或销项/流转。
+    未部署 = 仍存在 proposed/fixed（含旧 pending）状态的问题。
     """
     src = next((b for r, b in blocks if r == rid), None)
     if src is None:
         raise ValueError(f"找不到第 {rid} 轮")
-    st = block_status(src)
-    pending_issues = [iid for iid, s, _, _, _ in block_issues(src) if s == "pending"]
-    if st == "pending" or pending_issues:
-        detail = (f"仍有未部署问题：{', '.join(pending_issues)}" if pending_issues
-                  else "轮次状态为 pending（尚未部署）")
+    undeployed = [iid for iid, s, _, _, _ in block_issues(src)
+                  if norm_status(s) in ("proposed", "fixed")]
+    if undeployed:
         raise ValueError(
-            f"第 {rid} 轮尚未经过部署验证，不能{action}（{detail}）。"
+            f"第 {rid} 轮尚未经过部署验证，不能{action}（仍有未部署问题：{', '.join(undeployed)}）。"
             "部署前发现问题应在当前轮继续修改并记录（add 到本轮），不要新建轮次；"
             "待用户下达部署指令、完成部署并给出验证反馈后，才能进入下一轮。"
         )
@@ -216,7 +238,7 @@ def render_issue(rid, seq, item, ts=None):
     source = str(item.get("source", "")).strip()
     lineage = str(item.get("lineage", "")).strip() or iid
     lin_part = f" lineage:{lineage}" if lineage else ""
-    lines = [f"{seq}. <!-- issue:{iid} status:pending time:{ts}{lin_part} --> **{t}** — {desc}"]
+    lines = [f"{seq}. <!-- issue:{iid} status:proposed time:{ts}{lin_part} --> **{t}** — {desc}"]
     if source:
         lines.append(f"   - 来源：{source}")
     for im in imgs:
@@ -424,11 +446,13 @@ def cmd_add(args):
         if target is None:
             raise ValueError(f"找不到第 {args.round} 轮，无法追加")
     else:
-        # 未指定 --round 时，自动追加到最新的 pending 轮次（阶段 B 的开发记录），
-        # 没有 pending 轮次才新建。这样 next 开启的新轮次能直接承接开发中新问题。
-        pending = [rid for rid, b in blocks if block_status(b) == "pending"]
-        if pending:
-            args.round = pending[0]
+        # 未指定 --round 时，自动追加到最新的未部署轮次（阶段 B 的开发记录）：
+        # 轮次状态为 proposed/fixed（含旧 pending）都算未部署；没有才新建。
+        # 这样 next 开启的新轮次能直接承接开发中新问题。
+        open_rounds = [rid for rid, b in blocks
+                       if norm_status(block_status(b)) in ("proposed", "fixed")]
+        if open_rounds:
+            args.round = open_rounds[0]
             target = next((b for rid, b in blocks if rid == args.round), None)
 
     if target is not None:
@@ -495,15 +519,17 @@ def _refresh_block_statuses(content):
 
     def fix_block(block):
         issues = block_issues(block)
-        statuses = [s for _, s, _, _, _ in issues]
+        statuses = [norm_status(s) for _, s, _, _, _ in issues]
         if statuses and all(s == "verified" for s in statuses):
             st = "verified"
-        elif "flowed" in statuses or "rework" in statuses:
+        elif "flowed" in statuses:
             st = "flowed"
         elif statuses and all(s in ("deployed", "verified") for s in statuses):
             st = "deployed"
+        elif statuses and all(s in ("fixed", "deployed", "verified") for s in statuses):
+            st = "fixed"
         else:
-            st = "pending"
+            st = "proposed"
 
         def rep(m):
             t = m.group(3)
@@ -514,6 +540,34 @@ def _refresh_block_statuses(content):
     return assemble(header, [(rid, fix_block(b)) for rid, b in blocks])
 
 
+def cmd_execute(args):
+    """把指定问题从 proposed（方案已出未执行）标记为 fixed（方案已执行待部署）。"""
+    state_root = resolve_state_root(os.path.abspath(args.project_dir), args.scope)
+    content = read_doc(state_root)
+    _, blocks = split_blocks(content)
+    match = next((b for rid, b in blocks if rid == args.round), None)
+    if match is None:
+        raise ValueError(f"找不到第 {args.round} 轮")
+    seqs = [n.strip() for n in args.issues.split(",") if n.strip()]
+    ids = [f"{args.round}-{n}" for n in seqs]
+    status_by_id = {iid: norm_status(st) for iid, st, _, _, _ in block_issues(match)}
+    for iid in ids:
+        if iid not in status_by_id:
+            raise ValueError(f"第 {args.round} 轮中找不到问题 {iid}")
+    not_ready = [iid for iid in ids if status_by_id[iid] != "proposed"]
+    if not_ready:
+        raise ValueError(
+            f"以下问题不是「方案已出未执行」状态，不能 execute：{not_ready}。"
+            "只有 proposed 才能标记为「方案已执行待部署」。"
+        )
+    ts = now_str()
+    content, count = _set_issue_status(content, ids, "fixed", done_ts=ts)
+    content = _refresh_block_statuses(content)
+    write_doc(state_root, content)
+    print(json.dumps({"ok": True, "round": args.round, "executed": count,
+                      "ids": ids, "time": ts}, ensure_ascii=False))
+
+
 def cmd_deploy(args):
     state_root = resolve_state_root(os.path.abspath(args.project_dir), args.scope)
     content = read_doc(state_root)
@@ -521,7 +575,11 @@ def cmd_deploy(args):
     match = next((b for rid, b in blocks if rid == args.round), None)
     if match is None:
         raise ValueError(f"找不到第 {args.round} 轮")
-    ids = [iid for iid, st, _, _, _ in block_issues(match) if st == "pending"]
+    all_issues = block_issues(match)
+    # 只部署已执行（fixed，含旧 pending）的问题；proposed 需先 execute
+    ids = [iid for iid, st, _, _, _ in all_issues if norm_status(st) == "fixed"]
+    still_proposed = [iid for iid, st, _, _, _ in all_issues
+                      if norm_status(st) == "proposed"]
     ts = now_str()
     content, count = _set_issue_status(content, ids, "deployed", done_ts=ts)
     content = re.sub(
@@ -532,6 +590,9 @@ def cmd_deploy(args):
     )
     write_doc(state_root, content)
     print(json.dumps({"ok": True, "round": args.round, "issues_marked": count,
+                      "still_proposed": still_proposed,
+                      "hint": ("仍有方案未执行的问题，请先 execute：" + ",".join(still_proposed))
+                              if still_proposed else "",
                       "time": ts}, ensure_ascii=False))
 
 
@@ -726,13 +787,13 @@ def cmd_next(args):
     resolved_ids = parse_seqs(args.resolved)  # 已修复，销项
 
     # 2) 归类：只要用户给了任一侧反馈列表，就严格按列表校验覆盖；
-    #    两侧都省略时，沿用已处理状态，其余 pending/deployed 视为已修复。
+    #    两侧都省略时，沿用已处理状态，其余（含 proposed/fixed）视为已修复。
     explicit = args.issues is not None or args.resolved is not None
     if not explicit:
         flow_ids = [iid for iid in all_ids
-                    if status_by_id[iid] in ("flowed", "rework")]
+                    if norm_status(status_by_id[iid]) == "flowed"]
         resolved_ids = [iid for iid in all_ids
-                        if status_by_id[iid] not in ("flowed", "rework")]
+                        if norm_status(status_by_id[iid]) != "flowed"]
     else:
         flow_ids = flow_ids or []
         resolved_ids = resolved_ids or []
@@ -885,6 +946,10 @@ def main():
     p.add_argument("--issues", required=True, help="JSON 数组字符串")
     add_scope(p); p.set_defaults(func=cmd_add)
     p = sub.add_parser("list"); p.add_argument("project_dir"); add_scope(p); p.set_defaults(func=cmd_list)
+    p = sub.add_parser("execute")
+    p.add_argument("project_dir"); p.add_argument("--round", type=int, required=True)
+    p.add_argument("--issues", required=True, help="逗号分隔的问题序号，标记方案已执行待部署")
+    add_scope(p); p.set_defaults(func=cmd_execute)
     p = sub.add_parser("deploy")
     p.add_argument("project_dir"); p.add_argument("--round", type=int, required=True)
     add_scope(p); p.set_defaults(func=cmd_deploy)

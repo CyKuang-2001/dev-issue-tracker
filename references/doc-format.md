@@ -38,8 +38,8 @@
 - **轮次标记** `<!-- round:N status:X time:YYYY-MM-DD HH:MM:SS -->` 和 **问题标记** `<!-- issue:N-M status:X -->` 是机器可读状态锚点，不可手动删除或改动格式。
 - **时间精确到秒（轮次 + 每个问题）**：
   - 轮次锚点 `time:` 由脚本在 `add`/`next` 时生成。
-  - 问题锚点 `time:` 为创建时间（`add`/`flow`/`next` 时写入）；`done:` 为处理时间（`deploy`/`resolve`/`flow`/`next`/`rework` 时写入）。HTML 逐条显示「🕐 创建 …」与「✅ 处理 …」。
-- 状态值仅限四种：`pending`（待部署）、`deployed`（已部署待验证）、`verified`（已验证销项）、`flowed`（已流转到下一轮）。
+  - 问题锚点 `time:` 为创建时间（`add`/`next` 时写入）；`done:` 为处理时间（`execute`/`deploy`/`resolve`/`flow`/`next`/`rework` 时写入）。HTML 逐条显示「🕐 创建 …」与「✅ 处理 …」。
+- 状态值共五态：`proposed`（方案已出未执行）、`fixed`（方案已执行待部署）、`deployed`（已部署待验证）、`verified`（已解决）、`flowed`（流转下一轮）。旧文档的 `pending` 视为 `fixed`、`rework` 视为 `flowed`。
 
 ## 每轮内容要求（务必遵守）
 
@@ -54,11 +54,12 @@
 
 | 动作 | 轮次/问题状态变化 |
 |------|------|
-| `add` 记录问题 | 追加到 pending 轮次或新增轮次 `pending`，问题 `pending`，记录秒级时间 |
-| `deploy` 部署 | 目标轮次及其 `pending` 问题 → `deployed` |
-| 用户反馈 → `next`（**主命令**） | 已修复问题 → `verified`；未修复问题 → `flowed` 并流转进**新轮次置顶**（pending + 来源 + 新方案）；新发现问题并入新轮次；即使全修复也建空轮次承接 |
+| `add` 记录问题 | 追加到未部署轮次或新增轮次（轮次 `proposed`），问题 `proposed`（方案已出未执行），记录秒级时间 |
+| `execute` 执行方案 | 指定问题 `proposed` → `fixed`（方案已执行待部署） |
+| `deploy` 部署 | 目标轮次及其 `fixed` 问题 → `deployed`；`proposed` 问题被跳过并提示 |
+| 用户反馈 → `next`（**主命令**） | 已修复问题 → `verified`（已解决）；未修复问题 → `flowed` 并流转进**新轮次置顶**（`proposed` + 来源 + 新方案）；新发现问题并入新轮次；即使全修复也建空轮次承接 |
 
-轮次状态由脚本按问题状态自动重算：含 `flowed` → 轮次显示「↪️ 含流转」；全部 `verified` → `verified`；其余按 pending/deployed 推断。
+轮次状态由脚本按问题状态自动重算：含 `flowed` → 轮次「↪️ 含流转」；全部 `verified` → `verified`；全部 `deployed`/`verified` → `deployed`；全部 `fixed`/`deployed`/`verified` → `fixed`；其余 → `proposed`。
 
 ## 进入下一轮（部署 + 用户反馈后必经）
 

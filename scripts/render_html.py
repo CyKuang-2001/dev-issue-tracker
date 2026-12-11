@@ -10,7 +10,9 @@
   "archived": int,
   "generated_at": str
 }
-状态：pending 待部署 / deployed 待验证 / verified 已销项 / flowed 已流转到下一轮
+状态（五态）：proposed 方案已出未执行 / fixed 方案已执行待部署 /
+  deployed 已部署待验证 / verified 已解决 / flowed 流转下一轮。
+  兼容旧文档的 pending（视为 fixed）、rework（视为 flowed）。
 统计口径：按问题血缘 lineage 去重——同一问题流转多次只算一次；「问题总数」为
 独立问题数，「已销项/待验证」取最新状态，「已流转」为历史上发生过流转的独立问题数。
 """
@@ -20,6 +22,8 @@ CSS = """
   :root{
     --bg:#f4f6fb; --card:#ffffff; --text:#1f2937; --muted:#6b7280;
     --line:#e5e7eb; --brand:#4f46e5; --brand-soft:#eef2ff;
+    --proposed:#0891b2; --proposed-bg:#cffafe;
+    --fixed:#d97706; --fixed-bg:#fef3c7;
     --pending:#d97706; --pending-bg:#fef3c7;
     --deployed:#2563eb; --deployed-bg:#dbeafe;
     --verified:#059669; --verified-bg:#d1fae5;
@@ -37,7 +41,7 @@ CSS = """
   .hero h1{margin:14px 0 6px;font-size:28px;letter-spacing:-.02em}
   .hero .meta{color:var(--muted);font-size:13px}
   .hero .meta b{color:var(--text);font-weight:600}
-  .stats{display:grid;grid-template-columns:repeat(5,1fr);gap:14px;margin-top:22px}
+  .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:12px;margin-top:22px}
   .stat{background:#fff;border:1px solid var(--line);border-radius:12px;padding:14px 16px;
     box-shadow:0 1px 2px rgba(16,24,40,.04)}
   .stat .n{font-size:24px;font-weight:700;line-height:1.1}
@@ -55,6 +59,8 @@ CSS = """
   .round-head h2{margin:0;font-size:17px}
   .round-time{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
   .badge{font-size:11px;font-weight:700;padding:3px 10px;border-radius:999px;white-space:nowrap}
+  .b-proposed{color:var(--proposed);background:var(--proposed-bg)}
+  .b-fixed{color:var(--fixed);background:var(--fixed-bg)}
   .b-pending{color:var(--pending);background:var(--pending-bg)}
   .b-deployed{color:var(--deployed);background:var(--deployed-bg)}
   .b-verified{color:var(--verified);background:var(--verified-bg)}
@@ -71,6 +77,7 @@ CSS = """
   .issue-body{flex:1;min-width:0}
   .issue-title{font-weight:700;font-size:15px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
   .issue-title .state{width:9px;height:9px;border-radius:50%;display:inline-block;flex:0 0 auto}
+  .s-proposed{background:var(--proposed)} .s-fixed{background:var(--fixed)}
   .s-pending{background:var(--pending)} .s-deployed{background:var(--deployed)}
   .s-verified{background:var(--verified)} .s-flowed{background:var(--flowed)}
   .issue-time{margin:5px 0 8px;font-size:11px;color:var(--muted);
@@ -234,9 +241,20 @@ LIGHTBOX = """
 })();
 </script>"""
 
-LABEL = {"pending": "⏳ 待部署", "deployed": "🚀 已部署 · 待验证",
-         "verified": "✅ 已验证销项", "flowed": "↪️ 已流转到下一轮"}
-SHORT = {"pending": "待部署", "deployed": "待验证", "verified": "已销项", "flowed": "已流转"}
+LABEL = {
+    "proposed": "📝 方案已出未执行", "fixed": "⏳ 方案已执行待部署",
+    "deployed": "🚀 已部署待验证", "verified": "✅ 已解决", "flowed": "↪️ 流转下一轮",
+    "pending": "⏳ 方案已执行待部署", "rework": "↪️ 流转下一轮",
+}
+SHORT = {
+    "proposed": "方案未执行", "fixed": "待部署", "deployed": "待验证",
+    "verified": "已解决", "flowed": "已流转", "pending": "待部署", "rework": "已流转",
+}
+FLOWED_STATES = ("flowed", "rework")
+
+
+def norm(st):
+    return {"pending": "fixed", "rework": "flowed"}.get(st, st)
 
 
 def _stat(n, label, color=""):
@@ -248,18 +266,19 @@ def dedup_issues(rounds):
     """按 lineage 归并同一逻辑问题的多次流转记录，返回 [(lineage, 当前状态, 是否曾流转)]。
 
     轮次列表按「由近及远」排列（最新在前），因此第一次出现的 lineage 即为当前状态；
-    历史任一记录为 flowed/rework 则「曾流转」为真。这样顶部统计把流转问题只算一次
-    （含问题总数），当前状态用于待验证/已销项，是否曾流转用于「已流转」卡片。
+    历史任一记录为 flowed/rework 则「曾流转」为真。状态统一经 norm() 归一到五态，
+    兼容旧文档的 pending/rework。
     """
     seen = {}
     for r in rounds:
         for it in r["issues"]:
             lin = it.get("lineage") or it["id"]
+            cur = norm(it["status"])
             if lin in seen:
-                if it["status"] in ("flowed", "rework"):
+                if cur == "flowed":
                     seen[lin] = (seen[lin][0], True)
                 continue
-            seen[lin] = (it["status"], it["status"] in ("flowed", "rework"))
+            seen[lin] = (cur, cur == "flowed")
     return [(lin, cur, flowed) for lin, (cur, flowed) in seen.items()]
 
 
@@ -267,21 +286,24 @@ def render(data):
     rounds = data["rounds"]
     unique = dedup_issues(rounds)              # 按独立问题去重，流转不重复计数
     total = len(unique)
-    verified = sum(1 for _, cur, _ in unique if cur == "verified")
+    counts = {k: 0 for k in ("proposed", "fixed", "deployed", "verified", "flowed")}
+    for _, cur, _ in unique:
+        counts[cur] += 1
     flowed = sum(1 for _, _, ever in unique if ever)   # 历史上发生过流转的独立问题数
-    pending = sum(1 for _, cur, _ in unique if cur == "pending")
-    deployed = sum(1 for _, cur, _ in unique if cur == "deployed")
 
     stats = "".join([
         _stat(len(rounds), "当前轮次"),
         _stat(total, "问题总数"),
-        _stat(verified, "已销项", "var(--verified)"),
-        _stat(flowed, "已流转", "var(--flowed)"),
-        _stat(pending + deployed, "待验证"),
+        _stat(counts["proposed"], "方案未执行", "var(--proposed)"),
+        _stat(counts["fixed"], "待部署", "var(--fixed)"),
+        _stat(counts["deployed"], "待验证", "var(--deployed)"),
+        _stat(counts["verified"], "已解决", "var(--verified)"),
+        _stat(flowed, "曾流转", "var(--flowed)"),
     ])
 
     legend = "".join(
-        f'<span><i class="dot s-{k}"></i>{v}</span>' for k, v in LABEL.items()
+        f'<span><i class="dot s-{k}"></i>{v}</span>'
+        for k, v in LABEL.items() if k in ("proposed", "fixed", "deployed", "verified", "flowed")
     )
 
     blocks = []
@@ -291,11 +313,12 @@ def render(data):
         pct = round(done / len(issues) * 100) if issues else 0
         latest = " latest" if idx == 0 else ""
         st = r["status"]
-        states = [i["status"] for i in issues]
-        if "flowed" in states or "rework" in states:
+        nst = norm(st)
+        states = [norm(i["status"]) for i in issues]
+        if "flowed" in states:
             badge_cls, badge_txt = "b-flowed", "↪️ 含流转"
         else:
-            badge_cls, badge_txt = f"b-{st}", LABEL.get(st, SHORT.get(st, st))
+            badge_cls, badge_txt = f"b-{nst}", LABEL.get(nst, SHORT.get(nst, nst))
         head = (
             f'<div class="round-head">'
             f'<h2>第 {r["round"]} 轮</h2>'
@@ -308,10 +331,10 @@ def render(data):
         )
         items = []
         for it in issues:
-            ist = it["status"]
+            ist = norm(it["status"])
             state = f'<i class="state s-{ist}"></i>'
             badge = (f'<span class="badge b-{ist}">{LABEL.get(ist, SHORT.get(ist, ist))}</span>'
-                     if ist in ("verified", "flowed", "deployed", "rework") else "")
+                     if ist != "proposed" else "")
             sol = ""
             if it.get("solution"):
                 sol = f'<div class="sol"><b>方案：</b>{escape(it["solution"])}</div>'
@@ -382,14 +405,13 @@ def render(data):
   <div class="note">
     <b>使用说明</b>
     <ol>
-      <li>每轮可包含多个问题。开发期间只改代码、记录问题，<b>不执行部署</b>；攒够后由你下达部署指令。</li>
-      <li>部署后输出本页，由你逐项确认 Bug 是否真的修好了。</li>
-      <li>验证通过标记 <b>✅ 已销项</b>；未通过的标记 <b>↪️ 已流转到下一轮</b>，
-        原问题记录保留并标注流转，同时作为新一轮问题置顶记录（含来源与新方案）。</li>
+      <li>每轮可包含多个问题。状态流转：<b>📝 方案已出未执行</b> →（execute）<b>⏳ 方案已执行待部署</b>
+        →（deploy）<b>🚀 已部署待验证</b> → 验证后 <b>✅ 已解决</b> 或 <b>↪️ 流转下一轮</b>。</li>
+      <li>部署后输出本页，由你逐项确认 Bug 是否真的修好了；未部署的问题不会被推进到下一轮。</li>
       <li>轮次按时间<b>由近及远</b>排列；超过 {data['keep']} 轮的历史自动归档至
         <code>archive/DEV_ISSUES_ARCHIVE.md</code>（当前已归档 <b>{data['archived']}</b> 轮）。</li>
       <li>顶部统计<b>按问题去重</b>：同一问题流转多轮只算 1 个；「问题总数」为独立问题数，
-        「已销项/待验证」取最新状态，「已流转」为曾流转过的独立问题数。</li>
+        各状态取该问题最新状态，「曾流转」为历史上流转过的独立问题数。</li>
     </ol>
   </div>
   <footer>由 dev-issue-tracker 技能生成 · 时间戳精确到秒 · 静态页面无卡顿</footer>
