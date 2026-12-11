@@ -1,3 +1,6 @@
+<!-- 记录问题必须同步给出方案：每个问题的 - 方案：不可省略，且不要把方案混进标题描述里。
+     写入端 add 会校验 solution 非空；漏记时 HTML 方案区显示「⚠️ 未记录修复方案」占位。 -->
+
 ## <时间/主题 · YYYY-MM-DD HH:MM:SS> · 第 N 轮
 
 <!-- round:N status:proposed time:YYYY-MM-DD HH:MM:SS -->

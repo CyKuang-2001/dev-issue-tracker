@@ -90,6 +90,8 @@ CSS = """
   .sol{background:#f8fafc;border-left:3px solid #a5b4fc;border-radius:0 8px 8px 0;
     margin-top:10px;padding:8px 12px;font-size:13px;color:#334155}
   .sol b{color:var(--brand)}
+  .sol-missing{background:#fff7ed;border-left-color:#f59e0b;color:#b45309;
+    font-weight:600}
   .shots{margin-top:12px;border:1px solid var(--line);border-radius:10px;
     overflow:hidden;background:#fff;max-width:420px}
   .shots .track{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;
@@ -338,6 +340,10 @@ def render(data):
             sol = ""
             if it.get("solution"):
                 sol = f'<div class="sol"><b>方案：</b>{escape(it["solution"])}</div>'
+            else:
+                # 方案是记录问题的必填项；缺失时醒目提示，避免"配图下方空白"。
+                sol = ('<div class="sol sol-missing"><b>方案：</b>'
+                       '⚠️ 未记录修复方案，请补齐（记录问题时必须同步给出方案）</div>')
             shot = ""
             imgs = it.get("images") or ([it["image"]] if it.get("image") else [])
             imgs = [x for x in imgs if x]

@@ -72,6 +72,20 @@ def norm_status(st):
     return LEGACY_STATUS.get(st, st)
 
 
+def require_solutions(items, label="问题"):
+    """校验记录的问题都带方案——记录问题时必须同步给出修复方案。
+
+    缺少 solution 时直接拒绝，避免出现「配图下方方案空白」的记录。
+    """
+    bad = [i for i, x in enumerate(items, 1)
+           if not str(x.get("solution", "")).strip()]
+    if bad:
+        raise ValueError(
+            f"{label}中第 {bad} 项缺少 solution（方案）。"
+            "记录问题时必须同步给出修复方案，请在每一项填写 solution 字段。"
+        )
+
+
 def current_session_id():
     """读取当前 harness 的会话 ID（若提供）。同一会话内稳定，不同会话不同。
 
@@ -438,6 +452,8 @@ def cmd_add(args):
     issues = json.loads(args.issues)
     if not isinstance(issues, list) or not issues:
         raise ValueError("issues 必须是非空 JSON 数组")
+    # 方案是记录问题的必填项：记录问题时必须同步给出修复方案。
+    require_solutions(issues, "待记录问题")
 
     ts = now_str()
     target = None
@@ -845,6 +861,8 @@ def cmd_next(args):
         extra = json.loads(args.append_issues)
         if not isinstance(extra, list):
             raise ValueError("append-issues 必须是 JSON 数组")
+        # 新发现的问题同样必须同步带方案
+        require_solutions(extra, "新发现问题（append-issues）")
         for item in extra:
             item.setdefault("source", f"第 {rid} 轮后新发现")
         new_items.extend(extra)
