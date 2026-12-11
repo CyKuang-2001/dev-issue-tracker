@@ -85,6 +85,23 @@ CSS = """
   .issue-time span{display:inline-flex;align-items:center;gap:4px}
   .issue-time .done{color:var(--verified)}
   .desc{margin:6px 0 10px;font-size:14px;color:#374151}
+  /* 分点排版：思考过程（有序步骤）+ 方案（做了哪些事） */
+  .think,.plan{margin-top:10px;font-size:13px}
+  .think-hd,.plan-hd{display:flex;align-items:center;gap:6px;font-weight:700;
+    font-size:12px;letter-spacing:.3px;margin-bottom:6px}
+  .think-hd{color:#6366f1}
+  .plan-hd{color:var(--brand)}
+  .think-hd::before,.plan-hd::before{content:"";width:3px;height:13px;border-radius:2px;background:currentColor}
+  .steps{margin:0;padding:0;list-style:none;counter-reset:step}
+  .steps li{position:relative;padding:4px 0 4px 30px;line-height:1.6;
+    color:#374151;border-bottom:1px dashed var(--line)}
+  .steps li:last-child{border-bottom:none}
+  .steps li::before{counter-increment:step;content:counter(step);
+    position:absolute;left:0;top:5px;width:20px;height:20px;border-radius:50%;
+    display:flex;align-items:center;justify-content:center;font-size:11px;
+    font-weight:700;color:#fff;background:#a5b4fc}
+  .steps.done li::before{background:var(--brand)}
+  .steps li .t{color:#334155}
   .source{margin:0 0 10px;font-size:12px;color:var(--flowed);
     background:var(--flowed-bg);border-radius:6px;padding:5px 10px;display:inline-block}
   .sol{background:#f8fafc;border-left:3px solid #a5b4fc;border-radius:0 8px 8px 0;
@@ -337,9 +354,14 @@ def render(data):
             state = f'<i class="state s-{ist}"></i>'
             badge = (f'<span class="badge b-{ist}">{LABEL.get(ist, SHORT.get(ist, ist))}</span>'
                      if ist != "proposed" else "")
-            sol = ""
-            if it.get("solution"):
-                sol = f'<div class="sol"><b>方案：</b>{escape(it["solution"])}</div>'
+            # 方案：分点数组渲染为「做了哪些事」有序列表；单段文本保持原样
+            sol_val = it.get("solution")
+            if isinstance(sol_val, list) and sol_val:
+                lis = "".join(f'<li><span class="t">{escape(str(x))}</span></li>' for x in sol_val)
+                sol = (f'<div class="plan"><div class="plan-hd">方案 · 做了哪些事</div>'
+                       f'<ol class="steps done">{lis}</ol></div>')
+            elif sol_val and str(sol_val).strip():
+                sol = f'<div class="sol"><b>方案：</b>{escape(str(sol_val))}</div>'
             else:
                 # 方案是记录问题的必填项；缺失时醒目提示，避免"配图下方空白"。
                 sol = ('<div class="sol sol-missing"><b>方案：</b>'
@@ -377,11 +399,19 @@ def render(data):
                 if it.get("done"):
                     parts.append(f'<span class="done">✅ 处理 {escape(it["done"])}</span>')
                 tline = f'<div class="issue-time">{"".join(parts)}</div>'
+            # 思考过程：分点数组渲染为有序步骤；单段文本保持 <p> 原样
+            desc_val = it.get("desc")
+            if isinstance(desc_val, list) and desc_val:
+                lis = "".join(f'<li><span class="t">{escape(str(x))}</span></li>' for x in desc_val)
+                desc_html = (f'<div class="think"><div class="think-hd">思考过程</div>'
+                             f'<ol class="steps">{lis}</ol></div>')
+            else:
+                desc_html = f'<p class="desc">{escape(str(desc_val or ""))}</p>'
             items.append(
                 f'<div class="issue"><div class="num">{it["seq"]}</div>'
                 f'<div class="issue-body">'
                 f'<div class="issue-title">{state}{escape(it["title"])}{badge}</div>'
-                f'{tline}{source}<p class="desc">{escape(it["desc"])}</p>{shot}{sol}'
+                f'{tline}{source}{desc_html}{shot}{sol}'
                 f'</div></div>'
             )
         blocks.append(

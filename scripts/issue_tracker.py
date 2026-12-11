@@ -75,15 +75,31 @@ def norm_status(st):
 def require_solutions(items, label="问题"):
     """校验记录的问题都带方案——记录问题时必须同步给出修复方案。
 
+    solution 可以是非空字符串，或至少一项非空字符串的分点数组。
     缺少 solution 时直接拒绝，避免出现「配图下方方案空白」的记录。
     """
-    bad = [i for i, x in enumerate(items, 1)
-           if not str(x.get("solution", "")).strip()]
+    bad = []
+    for i, x in enumerate(items, 1):
+        sol = x.get("solution", "")
+        if isinstance(sol, list):
+            ok = any(str(s).strip() for s in sol)
+        else:
+            ok = bool(str(sol).strip())
+        if not ok:
+            bad.append(i)
     if bad:
         raise ValueError(
             f"{label}中第 {bad} 项缺少 solution（方案）。"
             "记录问题时必须同步给出修复方案，请在每一项填写 solution 字段。"
         )
+
+
+def as_points(value):
+    """把字符串或字符串数组统一成非空字符串列表（分点）；空值返回 []。"""
+    if isinstance(value, list):
+        return [str(s).strip() for s in value if str(s).strip()]
+    s = str(value).strip() if value is not None else ""
+    return [s] if s else []
 
 
 def current_session_id():
@@ -242,8 +258,8 @@ def render_issue(rid, seq, item, ts=None):
     iid = f"{rid}-{seq}"
     ts = ts or now_str()
     t = str(item.get("title", "")).strip()
-    desc = str(item.get("desc", "")).strip()
-    sol = str(item.get("solution", "")).strip()
+    desc_pts = as_points(item.get("desc", ""))
+    sol_pts = as_points(item.get("solution", ""))
     img = str(item.get("image", "")).strip()
     raw_images = item.get("images")
     imgs = [str(x).strip() for x in raw_images if str(x).strip()] if isinstance(raw_images, list) else []
@@ -252,13 +268,21 @@ def render_issue(rid, seq, item, ts=None):
     source = str(item.get("source", "")).strip()
     lineage = str(item.get("lineage", "")).strip() or iid
     lin_part = f" lineage:{lineage}" if lineage else ""
-    lines = [f"{seq}. <!-- issue:{iid} status:proposed time:{ts}{lin_part} --> **{t}** — {desc}"]
+    # 单行描述保持旧格式（标题行内），多行拆成独立 - 思考： 行便于分点渲染
+    first_desc = desc_pts[0] if desc_pts else ""
+    lines = [f"{seq}. <!-- issue:{iid} status:proposed time:{ts}{lin_part} --> **{t}** — {first_desc}"]
     if source:
         lines.append(f"   - 来源：{source}")
     for im in imgs:
         lines.append(f"   - 配图：![{t}]({im})")
-    if sol:
-        lines.append(f"   - 方案：{sol}")
+    # 思考过程分点：第 1 点已在标题行，其余各占一行；>=2 点时全部改用 - 思考： 行
+    if len(desc_pts) >= 2:
+        # 把标题行的描述去掉，统一用 - 思考： 行
+        lines[0] = f"{seq}. <!-- issue:{iid} status:proposed time:{ts}{lin_part} --> **{t}**"
+        for dp in desc_pts:
+            lines.append(f"   - 思考：{dp}")
+    for sp in sol_pts:
+        lines.append(f"   - 方案：{sp}")
     return "\n".join(lines)
 
 
@@ -348,14 +372,17 @@ def parse_rounds(state_root):
             seg = ISSUE_RE.sub("", block_text).strip()
             lines = [ln.strip() for ln in seg.splitlines() if ln.strip() and ln.strip() != "---"]
             title_txt = ""
-            desc = ""
-            sol = ""
+            inline_desc = ""
+            sol_pts = []
+            thought_pts = []
             img = ""
             imgs = []
             source = ""
             for ln in lines:
                 if ln.startswith("- 方案：") or ln.startswith("- 方案（已失效）："):
-                    sol = ln.split("：", 1)[1].strip()
+                    sol_pts.append(ln.split("：", 1)[1].strip())
+                elif ln.startswith("- 思考："):
+                    thought_pts.append(ln.split("：", 1)[1].strip())
                 elif ln.startswith("- 来源："):
                     source = ln.split("：", 1)[1].strip()
                 elif ln.startswith("- 配图："):
@@ -369,14 +396,18 @@ def parse_rounds(state_root):
                     mm = re.search(r"\*\*(.+?)\*\*", ln)
                     title_txt = mm.group(1).strip() if mm else ln.lstrip("0123456789. ")
                     rest = ln.split("**", 2)[-1].lstrip(" —-").strip()
-                    desc = rest
-                elif not desc and ln.strip("0123456789. ").strip() != title_txt:
-                    desc = ln.strip("0123456789. ").strip()
+                    inline_desc = rest
+                elif not inline_desc and ln.strip("0123456789. ").strip() != title_txt:
+                    inline_desc = ln.strip("0123456789. ").strip()
+            # 描述：优先用 - 思考： 分点行；没有则回退到标题行内描述
+            desc = thought_pts if thought_pts else inline_desc
+            # 方案：多点返回数组，单点保持字符串（兼容旧渲染）
+            solution = sol_pts if len(sol_pts) >= 2 else (sol_pts[0] if sol_pts else "")
             issues.append({
                 "seq": seq, "id": iid, "status": st,
                 "time": itime, "done": idone, "lineage": anchor_lin,
                 "title": title_txt or iid, "desc": desc,
-                "solution": sol, "image": img, "images": imgs, "source": source,
+                "solution": solution, "image": img, "images": imgs, "source": source,
             })
         rounds.append({
             "round": rid, "status": block_status(b), "time": block_time(b),
@@ -643,11 +674,15 @@ def extract_issue_from_block(block, iid):
         after = after[:stop.start()]
     lines = [ln.strip() for ln in after.splitlines()
              if ln.strip() and ln.strip() != "---"]
-    title_txt, desc, img, old_sol = "", "", "", ""
+    title_txt, img, old_sol = "", "", ""
+    inline_desc = ""
+    thought_pts, old_sol_pts = [], []
     imgs = []
     for ln in lines:
         if ln.startswith("- 方案：") or ln.startswith("- 方案（已失效）："):
-            old_sol = ln.split("：", 1)[1].strip()
+            old_sol_pts.append(ln.split("：", 1)[1].strip())
+        elif ln.startswith("- 思考："):
+            thought_pts.append(ln.split("：", 1)[1].strip())
         elif ln.startswith("- 来源："):
             pass
         elif ln.startswith("- 配图："):
@@ -660,7 +695,9 @@ def extract_issue_from_block(block, iid):
         elif not title_txt and "**" in ln:
             mm = re.search(r"\*\*(.+?)\*\*", ln)
             title_txt = mm.group(1).strip() if mm else iid
-            desc = ln.split("**", 2)[-1].lstrip(" —-").strip()
+            inline_desc = ln.split("**", 2)[-1].lstrip(" —-").strip()
+    desc = thought_pts if thought_pts else inline_desc
+    old_sol = old_sol_pts if len(old_sol_pts) >= 2 else (old_sol_pts[0] if old_sol_pts else "")
     return {"title": title_txt or iid, "desc": desc, "image": img, "images": imgs,
             "old_solution": old_sol, "lineage": lineage}
 
@@ -710,7 +747,10 @@ def cmd_flow(args):
         new_items = [{} for _ in ids]
     for iid in ids:
         o = originals[iid]
-        source = f"由第 {args.round} 轮 {iid} 流转（原方案：{o['old_solution'] or '无'}）"
+        old_sol_txt = ("；".join(str(x) for x in o['old_solution'])
+                       if isinstance(o['old_solution'], list)
+                       else str(o['old_solution']))
+        source = f"由第 {args.round} 轮 {iid} 流转（原方案：{old_sol_txt or '无'}）"
         idx = ids.index(iid)
         item = new_items[idx]
         item.setdefault("title", o["title"])
@@ -842,7 +882,10 @@ def cmd_next(args):
         new_items += [{} for _ in range(len(flow_ids) - len(new_items))]
     for iid in flow_ids:
         o = originals[iid]
-        source = f"由第 {rid} 轮 {iid} 流转（原方案：{o['old_solution'] or '无'}）"
+        old_sol_txt = ("；".join(str(x) for x in o['old_solution'])
+                       if isinstance(o['old_solution'], list)
+                       else str(o['old_solution']))
+        source = f"由第 {rid} 轮 {iid} 流转（原方案：{old_sol_txt or '无'}）"
         idx = flow_ids.index(iid)
         item = new_items[idx]
         item.setdefault("title", o["title"])
