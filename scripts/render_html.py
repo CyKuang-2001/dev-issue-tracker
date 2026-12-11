@@ -352,21 +352,17 @@ def render(data):
         for it in issues:
             ist = norm(it["status"])
             state = f'<i class="state s-{ist}"></i>'
-            badge = (f'<span class="badge b-{ist}">{LABEL.get(ist, SHORT.get(ist, ist))}</span>'
-                     if ist != "proposed" else "")
-            # 方案：分点数组渲染为「做了哪些事」有序列表；单段文本保持原样
+            # 每个问题都显示状态徽章（含 proposed）；轮次徽章是总览，二者并存不冲突。
+            badge = f'<span class="badge b-{ist}">{LABEL.get(ist, SHORT.get(ist, ist))}</span>'
+            # 方案：分点数组渲染为有序列表；单段文本保持原样
             sol_val = it.get("solution")
-            # 未执行(proposed)展示"需要做哪些事"；执行后(fixed/deployed/verified/flowed)
-            # 展示"做了哪些事"。
-            plan_done = ist != "proposed"
-            plan_word = "做了哪些事" if plan_done else "需要做哪些事"
-            plan_hd = f"方案 · {plan_word}"
+            # 方案标题只写「方案」——待办/已办的状态语义由问题徽章表达，不再重复。
             if isinstance(sol_val, list) and sol_val:
                 lis = "".join(f'<li><span class="t">{escape(str(x))}</span></li>' for x in sol_val)
-                sol = (f'<div class="plan"><div class="plan-hd">{plan_hd}</div>'
-                       f'<ol class="steps{" done" if plan_done else ""}">{lis}</ol></div>')
+                sol = (f'<div class="plan"><div class="plan-hd">方案</div>'
+                       f'<ol class="steps{" done" if ist != "proposed" else ""}">{lis}</ol></div>')
             elif sol_val and str(sol_val).strip():
-                sol = f'<div class="sol"><b>方案（{plan_word}）：</b>{escape(str(sol_val))}</div>'
+                sol = f'<div class="sol"><b>方案：</b>{escape(str(sol_val))}</div>'
             else:
                 # 方案是记录问题的必填项；缺失时醒目提示，避免"配图下方空白"。
                 sol = ('<div class="sol sol-missing"><b>方案：</b>'
