@@ -289,7 +289,7 @@ def render_issue(rid, seq, item, ts=None):
 def render_new_block(rid, title, ts):
     heading = title or ts
     lines = [f"## {heading} · 第 {rid} 轮",
-             f"<!-- round:{rid} status:pending time:{ts} -->", ""]
+             f"<!-- round:{rid} status:proposed time:{ts} -->", ""]
     return "\n".join(lines)
 
 
@@ -513,6 +513,11 @@ def cmd_add(args):
         blocks = [(rid, new_text)] + blocks
         mode = "new"
 
+    # 写入后按问题状态重算各轮总览状态，避免 round 锚点停留在旧值
+    # （如新建轮写死 pending，而问题都是 proposed）
+    content = assemble(header, blocks)
+    content = _refresh_block_statuses(content)
+    header, blocks = split_blocks(content)
     keep = load_keep(state_root)
     header = re.sub(r"仅保留最近 \d+ 轮", f"仅保留最近 {keep} 轮", header)
 
@@ -567,16 +572,19 @@ def _refresh_block_statuses(content):
     def fix_block(block):
         issues = block_issues(block)
         statuses = [norm_status(s) for _, s, _, _, _ in issues]
-        if statuses and all(s == "verified" for s in statuses):
-            st = "verified"
-        elif "flowed" in statuses:
-            st = "flowed"
-        elif statuses and all(s in ("deployed", "verified") for s in statuses):
-            st = "deployed"
-        elif statuses and all(s in ("fixed", "deployed", "verified") for s in statuses):
-            st = "fixed"
-        else:
+        uniq = set(statuses)
+        if not statuses:
             st = "proposed"
+        elif len(uniq) == 1:
+            st = statuses[0]  # 全部同一状态，照抄
+        elif uniq <= {"fixed", "deployed", "verified"}:
+            # 都在执行/部署/解决阶段，取最靠后的聚合态
+            st = "fixed" if "fixed" in uniq else "deployed"
+        elif uniq <= {"deployed", "verified", "flowed"}:
+            st = "flowed" if "flowed" in uniq else "deployed"
+        else:
+            # 真正混合（含 proposed 与已处理态，或正反并存）-> mixed 总览
+            st = "mixed"
 
         def rep(m):
             t = m.group(3)
@@ -817,8 +825,10 @@ def cmd_next(args):
     # 1) 选定当前轮
     rid = args.round
     if rid is None:
+        # mixed 轮次也可能已部署（问题混合只是总览），纳入候选后由
+        # assert_round_deployed 按问题状态做硬校验，避免漏选。
         candidates = [rid for rid, b in blocks
-                      if block_status(b) in ("deployed", "flowed")]
+                      if norm_status(block_status(b)) in ("deployed", "flowed", "mixed")]
         if not candidates:
             raise ValueError("没有可进入下一轮的轮次（需先部署，且当前轮为待验证状态）")
         rid = candidates[0]

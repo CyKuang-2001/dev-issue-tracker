@@ -201,7 +201,7 @@ python3 "$TRACKER" next <项目目录> \
 
 本技能遵循开放的 Agent Skills 结构（`SKILL.md` + `scripts/` + `references/` + `assets/`），可被 Claude Code、Codex CLI、Cursor、GitHub Copilot、Gemini CLI、DeepSeek Harness (dsh)、WorkBuddy 等多种 harness 使用。安装目录、软链统一方案、无自动触发时如何显式引用、会话隔离的处理，见 `references/installation.md`。
 
-状态共五态：`proposed` 方案已出未执行 / `fixed` 方案已执行待部署 / `deployed` 已部署待验证 / `verified` 已解决 / `flowed` 流转下一轮。旧文档的 `pending` 自动归一为 `fixed`、`rework` 归一为 `flowed`。轮次状态由脚本按问题状态自动重算（含 flowed 则轮次显示「↪️ 含流转」）。
+状态共五态：`proposed` 方案已出未执行 / `fixed` 方案已执行待部署 / `deployed` 已部署待验证 / `verified` 已解决 / `flowed` 流转下一轮。旧文档的 `pending` 自动归一为 `fixed`、`rework` 归一为 `flowed`。**轮次状态是整轮总览，与单个问题状态是两个层次**：全部问题同一状态时轮次取该状态（HTML 显示「全部未执行/全部待部署/全部待验证/全部已解决/全部已流转」）；多种状态并存时轮次为 `mixed`（HTML 显示「🔄 进行中」并附状态分布）。每个问题和轮次各自带状态徽章，互不冲突。轮次状态由脚本在 `add`/`execute`/`deploy`/`next` 后自动重算。
 
 每个问题的时间节点由脚本自动写入锚点：`time:` 为创建时间（`add`/`flow`/`next` 时），`done:` 为处理时间（`deploy`/`resolve`/`flow`/`next`/`rework` 时）。HTML 逐条显示「🕐 创建 …」与「✅ 处理 …」，不要手改。
 

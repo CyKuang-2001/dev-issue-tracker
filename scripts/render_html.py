@@ -65,8 +65,14 @@ CSS = """
   .b-deployed{color:var(--deployed);background:var(--deployed-bg)}
   .b-verified{color:var(--verified);background:var(--verified-bg)}
   .b-flowed{color:var(--flowed);background:var(--flowed-bg)}
+  .b-mixed{color:#7c3aed;background:#f3e8ff}
   .round-head .spacer{flex:1}
   .round-head .count{font-size:12px;color:var(--muted)}
+  /* 轮次总览：各状态分布小标签 */
+  .dist{display:inline-flex;gap:8px;flex-wrap:wrap;margin-left:4px}
+  .dist span{display:inline-flex;align-items:center;gap:3px;font-size:11px;color:var(--muted)}
+  .dist i{width:7px;height:7px;border-radius:50%;display:inline-block}
+  .dist b{color:#374151;font-weight:700}
   .progress{height:4px;background:#eef2f7}
   .progress i{display:block;height:100%;background:linear-gradient(90deg,#34d399,#059669)}
   .issues{padding:6px 20px 16px}
@@ -276,6 +282,40 @@ def norm(st):
     return {"pending": "fixed", "rework": "flowed"}.get(st, st)
 
 
+# 轮次总览状态优先级（越靠前越"终态"）
+_OVERVIEW_ORDER = ("verified", "flowed", "deployed", "fixed", "proposed")
+_OVERVIEW_LABEL = {
+    "verified": "✅ 全部已解决", "flowed": "↪️ 全部已流转",
+    "deployed": "🚀 全部待验证", "fixed": "⏳ 全部待部署",
+    "proposed": "📝 全部未执行", "mixed": "🔄 进行中",
+}
+
+
+def round_overview(states):
+    """由一轮内各问题的状态，算出整轮的总览徽章。
+
+    全部问题同一状态 -> 该状态的"全部X"文案；
+    多种状态并存 -> mixed「进行中」，避免用某个问题的状态以偏概全。
+    """
+    norms = [norm(s) for s in states]
+    if not norms:
+        return "proposed", "📝 暂无问题"
+    uniq = set(norms)
+    if len(uniq) == 1:
+        k = norms[0]
+        return k, _OVERVIEW_LABEL.get(k, k)
+    return "mixed", "🔄 进行中"
+
+
+def state_distribution(states):
+    """返回 [(状态key, 数量)]，按流程顺序排列，用于轮次头部的总览分布标签。"""
+    counts = {}
+    for s in states:
+        k = norm(s)
+        counts[k] = counts.get(k, 0) + 1
+    return [(k, counts[k]) for k in _OVERVIEW_ORDER if k in counts]
+
+
 def _stat(n, label, color=""):
     style = f' style="color:{color}"' if color else ""
     return f'<div class="stat"><div class="n"{style}>{n}</div><div class="l">{escape(label)}</div></div>'
@@ -334,15 +374,23 @@ def render(data):
         st = r["status"]
         nst = norm(st)
         states = [norm(i["status"]) for i in issues]
-        if "flowed" in states:
-            badge_cls, badge_txt = "b-flowed", "↪️ 含流转"
-        else:
-            badge_cls, badge_txt = f"b-{nst}", LABEL.get(nst, SHORT.get(nst, nst))
+        # 轮次状态是整轮总览，按问题状态分布计算，不再照搬某个问题的状态/round 锚点
+        ov_key, ov_txt = round_overview(states)
+        badge_cls = f"b-{ov_key}"
+        badge_txt = ov_txt
+        dist = state_distribution(states)
+        # 状态分布明细放在 title 与内联标签，便于用户核对"总览"含义
+        dist_detail = "、".join(f"{SHORT.get(k, k)} {n}" for k, n in dist)
+        dist_html = '<span class="dist">' + "".join(
+            f'<span><i class="s-{k}" style="background:var(--{k})"></i>'
+            f'{SHORT.get(k, k)} <b>{n}</b></span>' for k, n in dist
+        ) + '</span>'
         head = (
             f'<div class="round-head">'
             f'<h2>第 {r["round"]} 轮</h2>'
             f'<span class="round-time">🕐 {escape(r["time"])}</span>'
-            f'<span class="badge {badge_cls}">{badge_txt}</span>'
+            f'<span class="badge {badge_cls}" title="本轮状态总览：{escape(dist_detail)}">{badge_txt}</span>'
+            f'{dist_html}'
             f'<span class="spacer"></span>'
             f'<span class="count">{len(issues)} 个问题 · {done} 已销项</span>'
             f'</div>'
